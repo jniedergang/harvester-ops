@@ -177,6 +177,10 @@ def can_list(kc, timeout=10, deadline=_NO_DEADLINE):
 def _resolve(args):
     """Clusters demandés avec leur kubeconfig (ou leur code d'échec)."""
     failed = _failed_pairs(getattr(args, "failed", None))
+    unknown = sorted(set(failed) - {c["name"] for c in args.clusters})
+    if unknown:
+        # 2.11.0 : un code d'échec sans son cluster était ignoré en silence
+        raise SystemExit(f"--failed names a cluster not given by --cluster: {', '.join(unknown)}")
     seen = set()
     for c in args.clusters:
         if not cluster_decl.NAME_RE.match(c["name"]):
@@ -283,6 +287,8 @@ def cmd_run(args):
     if args.bundle:
         if not args.cluster_name or args.clusters:
             raise SystemExit("--bundle needs --cluster-name and no --cluster")
+        if args.failed:
+            raise SystemExit("--failed cannot be used with --bundle")
         names = [args.cluster_name]
     else:
         if not args.clusters:

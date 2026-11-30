@@ -370,3 +370,18 @@ def test_check_is_parallel_and_bounded_by_its_deadline(env, tmp_path, listener):
     rows = json.loads(out)["clusters"]
     assert len(rows) == 6 and all("check_timeout" in r["warnings"] for r in rows)
     assert all("NODE-OVERCOMMIT" in r["not_evaluable"] for r in rows)
+
+
+# 2.11.0 tâche 7 : --failed n'est plus ignoré en silence
+@pytest.mark.parametrize("args,needle", [
+    (["run", "--bundle", "/b", "--cluster-name", "site-a", "--failed", "site-a=kubeconfig_unavailable"],
+     "--failed cannot be used with --bundle"),
+    (["run", "--cluster", "h1", "--failed", "h2=kubeconfig_unavailable"],
+     "--failed names a cluster not given by --cluster: h2"),
+    (["check", "--cluster", "h1", "--failed", "h2=kubeconfig_unavailable"],
+     "--failed names a cluster not given by --cluster: h2"),
+])
+def test_failed_flag_without_its_cluster_is_refused(env, tmp_path, listener, args, needle):
+    rc, out, err = run(env, *args)
+    assert rc == 2 and needle in err, (rc, err)
+    assert out == "" and not (Path(env["HARVESTER_OPS_STATE_DIR"]) / "reports").exists()
