@@ -141,8 +141,8 @@ This file summarises each minor release; per-patch detail lives in `git log`.
   Each guard was also checked by a deliberate mutation of the code.
 - E2E: Reports list, launch window, report page and frame, delete for
   administrators only, unknown report, usage gauges without live metrics.
-- Full suites: API 16065 passed, 11 skipped; E2E 1449 passed (a first run
-  failed only on the menu-order assertion of the GPU test, fixed).
+- Full suites after the final review fixes: API 16102 passed, 11 skipped;
+  E2E 1449 passed.
 
 ### Verified
 Bench of 30/11/2026: harv1 (Harvester 1.9.1, CAPHV v0.10.1), harvlab2
