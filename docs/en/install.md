@@ -142,6 +142,21 @@ and `harvester-registry deploy` imports the archive on the nodes of the
 Harvester cluster. Nothing is pulled from the Internet. See
 [artefacts.md](artefacts.md).
 
+Since 2.11.0 the package carries **harvester-reports** (Apache-2.0), the
+audit library of the Reports section, as a wheel in `web/vendor/`, pinned
+by its SHA-256 in `scripts/embedded-providers.env`
+(`HARVESTER_REPORTS_VERSION`, `HARVESTER_REPORTS_SHA256`) and in
+`web/requirements-embedded.txt`. `package.sh` fetches the wheel from the
+GitHub release (`scripts/fetch-harvester-reports.sh`, HTTPS only, or
+`HARVESTER_REPORTS_WHEEL=<file>` for a copy you already have), checks the
+sum against the pin, and stops on any mismatch: nothing unverified is
+packaged. The image installs it with `pip --no-index --require-hashes` and
+fails to build if `import harvester_reports` fails. Outside the image,
+`install.sh` copies the wheel to `/opt/harvester-ops/web/vendor/`, where
+the console finds it. There is nothing to install by hand and nothing is
+downloaded at run time. `harvester-audit` joins the scripts in
+`/usr/local/bin`. See [reports.md](reports.md).
+
 The console image also carries `openssl` (CA and certificate of the
 bootstrap registry) and `apache2-utils` (`htpasswd`, for the bcrypt entries
 of its accounts). Two scripts join the others in `/usr/local/bin`:

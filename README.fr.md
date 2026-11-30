@@ -126,6 +126,13 @@ ailleurs.
   (téléversement, téléchargement, somme de contrôle), volumes, pools et
   réseaux se gèrent avec des garde-fous. Aucun agent sur les hôtes :
   `virsh` par SSH, aussi en ligne de commande.
+- **Rapports d'audit sur plusieurs clusters** : un audit en lecture seule
+  des VMs d'un ou de plusieurs clusters (matériel émulé, réglages Windows,
+  agent invité, placement, réseau, surcharge des nœuds), lu avec vos propres
+  droits et gardé en un seul rapport avec une partie par cluster ; ce qui
+  n'a pas pu être lu est montré, jamais compté comme conforme. HTML dans un
+  cadre isolé, téléchargements JSON et CSV, aussi en ligne de commande et
+  hors ligne sur un paquet de support.
 - **Scriptable** : le séquençage électrique s'exécute aussi en ligne de
   commande, pour les chaînes d'automatisation et les sites hors ligne, et
   chaque opération a sa simulation.
@@ -310,6 +317,7 @@ d'eux.
 [Bare-metal](docs/fr/bare-metal.md) ·
 [Artefacts et registres](docs/fr/artefacts.md) ·
 [Magasin de secrets](docs/fr/secrets.md) ·
+[Rapports](docs/fr/rapports.md) ·
 [Dimensionnement](docs/fr/dimensionnement.md) ·
 [Dépannage](docs/fr/depannage.md) ·
 [Journal des versions](CHANGELOG.md) (en anglais)
@@ -324,11 +332,12 @@ harvester-ops/
 ├── web/                            la console
 │   ├── app.py
 │   ├── templates/, static/         interface en JavaScript simple
-│   └── vendor/                     paquets Python, pour les sites hors ligne
+│   └── vendor/                     paquets Python (harvester-reports compris), pour les sites hors ligne
 ├── bin/
 │   ├── harvester-shutdown.sh       moteur d'arrêt (8 étapes)
 │   ├── harvester-startup.sh        moteur de démarrage (5 étapes)
 │   ├── harvester-status.sh         état du cluster (texte ou JSON)
+│   ├── harvester-audit.py          rapports d'audit des VMs (harvester-reports)
 │   └── lib/common.sh               journaux, simulation, étapes en direct
 ├── container/Containerfile         FROM registry.suse.com/bci/python:3.11
 ├── images/harvester-ops-ui.tar     image OCI (podman load)

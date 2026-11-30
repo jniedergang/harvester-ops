@@ -342,20 +342,45 @@ Harvester controller deletes `ingress-expose` each time it starts
 code in v1.9.0 and v1.9.1). Seen on harv1 (1.9.1) on 27/11/2026: the
 stand-in was deleted by `system:serviceaccount:harvester-system:harvester`
 five minutes after it was posed, when the Harvester pod restarted after a
-cold boot. The Installation tab, the Clusters banner and the plan readiness
-then say `ingress-expose-missing` and name the Cluster API clusters that no
-longer get new machines. **Repair the address for CAPHV** (administrators,
-tracked action `capi-repair-shim`, or `harvester-capi repair-shim --cluster
-H`) creates the stand-in again. It only creates: it never takes over a
-Service that already exists, refuses while a Harvester upgrade runs
+cold boot.
+
+**Since 2.11.0 the console puts it back by itself** (decision 330 B). About
+90 seconds after it starts, then every 2 minutes, the console reads each
+declared cluster (read only, console kubeconfig). When the stand-in is
+missing, CAPHV v0.10.1 is installed, at least one Cluster API cluster served
+by CAPHV exists, its VIP is known and no Harvester upgrade runs, it starts
+the tracked action `capi-shim-auto-repair:<cluster>` (author `console`,
+visible in Activity) that creates the stand-in again. It waits while a
+Cluster API gesture, a manual repair, a deployment plan, or a shutdown or
+startup of that cluster runs (console or command line, read from the locks
+without taking them), and checks again just before it starts. A failure is
+retried after 10 minutes, then 20, up to 6 hours. A cluster without CAPHV
+is read again only every 15 minutes. When CAPHV v1.10.0 or later is
+installed (it reads `rke2-traefik`), the same guard removes the stand-in
+(`capi-shim-auto-remove:<cluster>`), only if it still carries the console
+label, no other manager, and the uid just read.
+
+Kill-switch, without restart: `capi: {auto_repair_shim: false}` in
+`config.yaml`. Only a real `false` turns it off; any other value is logged
+once and ignored.
+
+Without the guard (switched off, or a console older than 2.11.0), the
+Installation tab, the Clusters banner and the plan readiness say
+`ingress-expose-missing` and name the Cluster API clusters that no longer
+get new machines. **Repair the address for CAPHV** (administrators, tracked
+action `capi-repair-shim`, or `harvester-capi repair-shim --cluster H`)
+creates the stand-in again. Like the guard (`harvester-capi shim-guard
+--components DIR [--dry-run] [--json]`), it only creates: it never takes
+over a Service that already exists, refuses while a Harvester upgrade runs
 (`upgrade-running`), and leaves a Service another manager owns alone
 (`ingress-expose-foreign`). Writers that only add annotations
-(kube-ovn-controller, kube-vip) do not count as another manager.
+(kube-ovn-controller, kube-vip) do not count as another manager. A
+stand-in of the console already in place is reported "already posed", not
+as a failure.
 
 The upgrade window warns before any upgrade when the stand-in exists
-(`console-ingress-expose-present`): repair it once the upgrade is over. The
-stand-in disappears for good with a CAPHV release that reads
-`rke2-traefik` (pull request #276).
+(`console-ingress-expose-present`). After the upgrade the guard puts it
+back on its own.
 
 ### Cluster API machines refused on Harvester 1.9.1: "is not authorized to access image"
 
@@ -961,6 +986,53 @@ bring classes back, put states back in clear, disable, then roll back.
 The snapshot directory must be visible in the console container: use
 `/var/lib/harvester-ops-snapshots` (or a share mounted there). A failed
 snapshot is shown in Status and retried after an hour.
+
+## Reports (2.11.0)
+
+Error codes and what to do: [Reports](reports.md#error-codes).
+
+### An audit ends with "harvester-reports is not installed"
+
+harvester-reports is not installed where the console runs. In the image it
+is installed from `web/vendor/` at build time: a package built with
+`SKIP_WHEELS=1`, or from an empty `web/vendor/`, cannot run audits
+(the build prints a warning). Check with
+`podman exec <container> python3 -c "import harvester_reports"`. Outside the
+image, `install.sh` copies the wheel to `/opt/harvester-ops/web/vendor/` and
+the console imports it from there.
+
+### Every list is refused (`read_failed` on all kinds, 0 VMs)
+
+Your rights stop at some namespaces, and harvester-reports lists across
+the cluster. The check said **partial rights** before the launch. Ask for
+`list` across the cluster on VirtualMachine, VirtualMachineInstance, Node,
+NetworkAttachmentDefinition, Setting and KubeVirt (the
+`examples/rbac-readonly.yaml` role of harvester-reports), or have an
+administrator run the audit. Seen on harv1 with a delegated identity
+limited to `default`: 5 `read_failed`, 0 VMs, 17 rules with nothing
+evaluated; the report said so and was stored as **Not read**.
+
+### An audit takes minutes on one cluster
+
+A cluster whose API server accepts the connection but never answers costs
+six times `kubectl_timeout_s` (one per kind read: 6 minutes with the
+default 60 s) before it is reported `read_timeout`. Lower
+`kubectl_timeout_s` in `<state>/reports-settings.json` (10 s at least, read
+at each launch), or leave that cluster out. `run_timeout_min` (30) stops
+the whole action.
+
+### The report frame is empty or shows a login page
+
+The frame loads `/api/reports/<id>/view` with the session of the page. A
+proxy that strips cookies on frame requests, or a `frame-ancestors` /
+`X-Frame-Options` header added by the proxy, empties it. The page sends
+`frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN`; check that the
+proxy keeps them and does not add `DENY`. The **HTML** download shows the
+same report outside the console.
+
+### The VM filter of the report does not work in the console
+
+Expected: the frame runs no script. The downloaded HTML has the filter.
 
 ## Recovering from a half-done shutdown
 

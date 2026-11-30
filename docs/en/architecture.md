@@ -376,6 +376,7 @@ finishes (admin for a failover).
 | `actions.db` (SQLite WAL) | every `ActionRun`, its events and result, `undo` (2.0.0, additive column) | the console |
 | `folders.db` (SQLite WAL, 0600 with its `-wal` and `-shm`) | `favorites`, `folders`, `memberships` (cache), `moves` (journal) | the console (favourites, cache realignment during a read), `harvester-folders.py` (everything else) |
 | `replication.db` (SQLite WAL) | contracts, their VMs and volumes, passes, measures, runs, events | `harvester-replication.py`, its follower |
+| `reports/ar-*/` (0700, files 0600) | reports: `meta.json`, `report.json`, `report.html`, `vms.csv`, `findings.csv` | `harvester-audit.py` |
 | objects | annotation `harvester-ops.io/folder`, libvirt metadata, `folder` field of a host declaration | `harvester-folders.py` |
 
 ## SSE event stream
@@ -437,6 +438,35 @@ role or an auth method: the host agent does it in B1 (`b1-jwt`,
 administrator does it in mode A from the commands of the assistant. In B1 a
 second TLS listener with its own CA serves ESO on a host address.
 Details: [secrets.md](secrets.md#per-person-tokens-2100).
+
+## Reports and the embedded harvester-reports (2.11.0)
+
+- `bin/lib/audit_reports.py` is the only module that imports
+  `harvester_reports`. It speaks the 0.2.0 API (`audit`, `from_dict`,
+  `merge`, `render_html`, `render_csv`, `render_json`), builds the part of a
+  cluster that could not be read with the console's own codes, and maps the
+  library's typed errors. It finds the library installed (image), as an
+  embedded wheel in `web/vendor/` (repository or `/opt/harvester-ops/web`),
+  or not at all.
+- `bin/harvester-audit.py` runs the audit (`check`, `run`, `list`,
+  `export`, `delete`) with the same `STEP_EVENT` contract as the other
+  tools. The console never talks to the library: it resolves the kubeconfig
+  of the person for each cluster in the request, then spawns the tool as
+  the tracked action `report-run:<id>`. kubectl gets `--kubeconfig` and a
+  private `HOME`, never `KUBECONFIG`.
+- `bin/lib/reports_store.py` stores each report atomically in
+  `<state>/reports/ar-<12 hex>/` (four rendered files and `meta.json`,
+  never rendered again), applies the retention per set of clusters and
+  author, and the visibility rule (author and administrators).
+- The report page serves the HTML from `/api/reports/<id>/view` with its
+  own headers (`sandbox` without `allow-scripts`, `default-src 'none'`,
+  `frame-ancestors 'self'`); the console's global CSP is unchanged
+  elsewhere.
+- The wheel is pinned by SHA-256 (`scripts/embedded-providers.env`,
+  `web/requirements-embedded.txt`), fetched and checked by
+  `scripts/fetch-harvester-reports.sh` during `package.sh`, and installed in
+  the image with `pip --no-index --require-hashes`. Nothing is downloaded
+  at run time.
 
 ## Trust model
 

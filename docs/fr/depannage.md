@@ -353,21 +353,45 @@ chacun de ses démarrages (`pkg/controller/master/rancher/register.go`,
 le 27/11/2026 : le remplaçant a été supprimé par
 `system:serviceaccount:harvester-system:harvester` cinq minutes après sa
 pose, au redémarrage du pod de Harvester qui suivait un démarrage à froid.
-L'onglet Installation, le bandeau Clusters et la disponibilité des plans
-disent alors `ingress-expose-missing` et nomment les clusters Cluster API
-qui ne reçoivent plus de nouvelles machines. **Réparer l'adresse pour
-CAPHV** (administrateurs, action suivie `capi-repair-shim`, ou
-`harvester-capi repair-shim --cluster H`) recrée le remplaçant. Il ne fait
-que créer : il ne reprend jamais un Service qui existe déjà, refuse pendant
-une mise à jour de Harvester (`upgrade-running`) et laisse un Service
-qu'un autre gestionnaire possède (`ingress-expose-foreign`). Les écritures
-qui ne posent que des annotations (kube-ovn-controller, kube-vip) ne
-comptent pas comme un autre gestionnaire.
+
+**Depuis la 2.11.0, la console le remet d'elle-même** (décision 330 B).
+Environ 90 secondes après son démarrage, puis toutes les 2 minutes, la
+console lit chaque cluster déclaré (lecture seule, kubeconfig de la
+console). Quand le remplaçant manque, que CAPHV v0.10.1 est installé, qu'au
+moins un cluster Cluster API servi par CAPHV existe, que sa VIP est connue
+et qu'aucune mise à jour de Harvester n'est en cours, elle lance l'action
+suivie `capi-shim-auto-repair:<cluster>` (auteur `console`, visible dans
+l'Activité), qui recrée le remplaçant. Elle attend pendant un geste Cluster
+API, une réparation à la main, un déroulé de plan, ou un arrêt ou démarrage
+de ce cluster (console ou ligne de commande, lus dans les verrous sans les
+prendre), et revérifie juste avant de lancer. Un échec est retenté après
+10 minutes, puis 20, jusqu'à 6 heures. Un cluster sans CAPHV n'est relu que
+toutes les 15 minutes. Quand CAPHV v1.10.0 ou plus est installé (il lit
+`rke2-traefik`), la même garde retire le remplaçant
+(`capi-shim-auto-remove:<cluster>`), seulement s'il porte encore l'étiquette
+de la console, aucun autre gestionnaire, et l'uid tout juste lu.
+
+Interrupteur d'arrêt, sans redémarrage : `capi: {auto_repair_shim: false}`
+dans `config.yaml`. Seul un vrai `false` l'éteint ; toute autre valeur est
+notée une fois au journal et ignorée.
+
+Sans la garde (éteinte, ou console d'avant la 2.11.0), l'onglet
+Installation, le bandeau Clusters et la disponibilité des plans disent
+`ingress-expose-missing` et nomment les clusters Cluster API qui ne
+reçoivent plus de nouvelles machines. **Réparer l'adresse pour CAPHV**
+(administrateurs, action suivie `capi-repair-shim`, ou `harvester-capi
+repair-shim --cluster H`) recrée le remplaçant. Comme la garde
+(`harvester-capi shim-guard --components DIR [--dry-run] [--json]`), il ne
+fait que créer : il ne reprend jamais un Service qui existe déjà, refuse
+pendant une mise à jour de Harvester (`upgrade-running`) et laisse un
+Service qu'un autre gestionnaire possède (`ingress-expose-foreign`). Les
+écritures qui ne posent que des annotations (kube-ovn-controller, kube-vip)
+ne comptent pas comme un autre gestionnaire. Un remplaçant de la console
+déjà en place est dit « déjà posé », pas en échec.
 
 La fenêtre de mise à jour avertit avant toute mise à jour quand le
-remplaçant existe (`console-ingress-expose-present`) : le réparer une fois
-la mise à jour finie. Le remplaçant disparaît pour de bon avec une version
-de CAPHV qui lit `rke2-traefik` (pull request #276).
+remplaçant existe (`console-ingress-expose-present`). Après la mise à jour,
+la garde le remet seule.
 
 ### Machines Cluster API refusées sur Harvester 1.9.1 : « is not authorized to access image »
 
@@ -1008,6 +1032,53 @@ Le répertoire des instantanés doit être visible dans le conteneur de la
 console : employez `/var/lib/harvester-ops-snapshots` (ou un partage monté
 là). Un instantané en échec est affiché dans État et retenté après une
 heure.
+
+## Rapports (2.11.0)
+
+Codes d'erreur et que faire : [Rapports](rapports.md#codes-derreur).
+
+### Un audit finit par « harvester-reports is not installed »
+
+harvester-reports n'est pas installé là où tourne la console. Dans l'image,
+il est installé depuis `web/vendor/` à la construction : un paquet construit
+avec `SKIP_WHEELS=1`, ou depuis un `web/vendor/` vide, ne peut pas auditer
+(la construction l'avertit). Vérifier par
+`podman exec <conteneur> python3 -c "import harvester_reports"`. Hors image,
+`install.sh` copie la roue dans `/opt/harvester-ops/web/vendor/` et la
+console l'importe de là.
+
+### Toutes les listes sont refusées (`read_failed` sur toutes les sortes, 0 VM)
+
+Vos droits s'arrêtent à certains namespaces, et harvester-reports liste sur
+tout le cluster. La vérification disait **droits partiels** avant le
+lancement. Demander `list` sur tout le cluster pour VirtualMachine,
+VirtualMachineInstance, Node, NetworkAttachmentDefinition, Setting et
+KubeVirt (le rôle `examples/rbac-readonly.yaml` de harvester-reports), ou
+faire lancer l'audit par un administrateur. Vu sur harv1 avec une identité
+déléguée limitée à `default` : 5 `read_failed`, 0 VM, 17 règles sans rien
+d'évalué ; le rapport l'a dit et a été rangé **Non lu**.
+
+### Un audit prend des minutes sur un cluster
+
+Un cluster dont le serveur d'API accepte la connexion mais ne répond jamais
+coûte six fois `kubectl_timeout_s` (une par sorte lue : 6 minutes avec le
+défaut de 60 s) avant d'être dit `read_timeout`. Baisser
+`kubectl_timeout_s` dans `<état>/reports-settings.json` (10 s au moins, relu
+à chaque lancement), ou laisser ce cluster de côté. `run_timeout_min` (30)
+arrête toute l'action.
+
+### Le cadre du rapport est vide ou montre une page de connexion
+
+Le cadre charge `/api/reports/<id>/view` avec la session de la page. Un
+mandataire qui retire les cookies des requêtes de cadre, ou un en-tête
+`frame-ancestors` / `X-Frame-Options` ajouté par le mandataire, le vide. La
+page envoie `frame-ancestors 'self'` et `X-Frame-Options: SAMEORIGIN` ;
+vérifier que le mandataire les garde et n'ajoute pas `DENY`. Le
+téléchargement **HTML** montre le même rapport hors de la console.
+
+### Le filtre des VMs du rapport ne marche pas dans la console
+
+Normal : le cadre n'exécute aucun script. Le HTML téléchargé a le filtre.
 
 ## Reprendre une extinction interrompue
 

@@ -143,6 +143,21 @@ déploiement (`registry-images-missing` sinon), et `harvester-registry
 deploy` importe l'archive sur les nœuds du cluster Harvester. Rien n'est
 tiré d'Internet. Voir [artefacts.md](artefacts.md).
 
+Depuis la 2.11.0, le paquet porte **harvester-reports** (Apache-2.0), la
+bibliothèque d'audit de la section Rapports, en roue dans `web/vendor/`,
+épinglée par sa somme SHA-256 dans `scripts/embedded-providers.env`
+(`HARVESTER_REPORTS_VERSION`, `HARVESTER_REPORTS_SHA256`) et dans
+`web/requirements-embedded.txt`. `package.sh` télécharge la roue depuis la
+release GitHub (`scripts/fetch-harvester-reports.sh`, HTTPS seulement, ou
+`HARVESTER_REPORTS_WHEEL=<fichier>` pour une copie déjà en main), vérifie la
+somme contre l'épingle et s'arrête au moindre écart : rien de non vérifié
+n'est empaqueté. L'image l'installe par `pip --no-index --require-hashes`
+et refuse de se construire si `import harvester_reports` échoue. Hors image,
+`install.sh` copie la roue dans `/opt/harvester-ops/web/vendor/`, où la
+console la trouve. Rien à installer à la main, rien de téléchargé à
+l'exécution. `harvester-audit` rejoint les scripts dans `/usr/local/bin`.
+Voir [rapports.md](rapports.md).
+
 L'image de la console porte aussi `openssl` (CA et certificat du registre
 d'amorçage) et `apache2-utils` (`htpasswd`, pour les entrées bcrypt de ses
 comptes). Deux scripts rejoignent les autres dans `/usr/local/bin` :
