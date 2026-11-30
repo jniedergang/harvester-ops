@@ -24173,31 +24173,64 @@ def _capi_shim_guard_enabled():
     return value is not False
 
 
+_PROC_LOCKS = "/proc/locks"
+_PROC_LOCKS_WARNED = []
+
+
 def _flock_held(path):
     """Vrai si un verrou flock est tenu sur `path`, relu dans /proc/locks
     SANS le prendre : un essai de verrou, même rendu aussitôt, ferait
     échouer le vrai détenteur qui le prend sans attendre (outil de la pile,
-    common.sh). None si l'on ne sait pas le dire."""
+    common.sh). Faux si le fichier n'existe pas. /proc/locks illisible :
+    supposé tenu, pour tous les verrous, signalé une fois au journal (revue
+    finale m5)."""
     try:
         st = os.stat(path)
     except OSError:
         return False
     key = f"{os.major(st.st_dev):02x}:{os.minor(st.st_dev):02x}:{st.st_ino}"
     try:
-        with open("/proc/locks", encoding="ascii", errors="replace") as f:
+        with open(_PROC_LOCKS, encoding="ascii", errors="replace") as f:
             return any(" FLOCK " in f" {line} " and key in line.split() for line in f)
+    except OSError as e:
+        if not _PROC_LOCKS_WARNED:
+            _PROC_LOCKS_WARNED.append(True)
+            log_watch.warning("capi shim guard: /proc/locks unreadable (%s); cluster locks are taken as held, "
+                              "the ingress-expose guard skips clusters with a lock file", type(e).__name__)
+        return True
+
+
+def _lock_note(path):
+    """Note JSON du détenteur d'un verrou de fichier, relue par pread sans
+    prendre le verrou (revue finale m4), {} si illisible."""
+    try:
+        fd = os.open(path, os.O_RDONLY)
     except OSError:
-        return None
+        return {}
+    try:
+        note = json.loads(os.pread(fd, 512, 0).decode(errors="replace").strip() or "{}")
+    except (OSError, ValueError):
+        note = {}
+    finally:
+        os.close(fd)
+    return note if isinstance(note, dict) else {}
 
 
-_CAPI_SHIM_GUARD_BUSY_PREFIXES = CAPI_GESTURE_PREFIXES + ("capi-repair-shim:", CAPI_UNINSTALL_PREFIX)
+# Revue finale 2.11.0 I-A : CAPHV v0.10.1 lit ingress-expose une fois par
+# cluster, dans reconcileCloudProviderConfig, juste après la création de la
+# première HarvesterMachine de plan de contrôle. La garde ne s'efface donc
+# PAS pendant une création (ni une suppression, ni un déroulé de plan qui en
+# lance) : seulement pendant l'installation, le retrait, la réparation
+# manuelle et le nettoyage de la pile, l'arrêt et le démarrage du cluster.
+_CAPI_SHIM_GUARD_BUSY_PREFIXES = ("capi-install:", CAPI_UNINSTALL_PREFIX, "capi-repair-shim:",
+                                  "capi-cleanup-legacy:")
 
 
 def _capi_shim_guard_busy(cluster):
-    """Ce qui tient le cluster (la garde le laisse ce tour-ci), ou None
-    (revue 2.11.0 I-1, M-3) : geste Cluster API ou réparation manuelle en
-    cours, déroulé de plan (action ou verrou du cluster, console ou ligne de
-    commande), arrêt ou démarrage du cluster (console, ou ligne de commande
+    """Ce qui tient le cluster (la garde le laisse ce tour-ci), ou None :
+    installation, retrait, réparation manuelle ou nettoyage de la pile en
+    cours ; retrait de la pile lancé en ligne de commande (note du verrou du
+    cluster) ; arrêt ou démarrage du cluster (console, ou ligne de commande
     par le verrou de common.sh). Lecture seule : aucun verrou n'est pris."""
     with ACTIONS_LOCK:
         runs = list(ACTIONS.values())
@@ -24205,8 +24238,6 @@ def _capi_shim_guard_busy(cluster):
         if getattr(r, "status", None) not in ("starting", "running") or getattr(r, "dry_run", False):
             continue
         act = str(getattr(r, "action", ""))
-        if act == f"{DEPLOY_PREFIX}{cluster}":
-            return act
         if getattr(r, "cluster", None) == cluster and (act.startswith(_CAPI_SHIM_GUARD_BUSY_PREFIXES)
                                                        or act in CLUSTER_SEQUENCES):
             return act
@@ -24214,8 +24245,8 @@ def _capi_shim_guard_busy(cluster):
         lock = _deploy_lock_path(cluster)
     except (ValueError, OSError):
         lock = None
-    if lock is not None and _flock_held(lock) is not False:
-        return "deploy-lock"
+    if lock is not None and _flock_held(lock) and _lock_note(lock).get("action") == "capi-uninstall":
+        return "capi-uninstall-lock"
     if _flock_held(LOG_DIR / f".lock-{cluster}"):
         return "shutdown-or-startup"
     return None

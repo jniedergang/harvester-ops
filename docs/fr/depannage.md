@@ -361,9 +361,13 @@ console). Quand le remplaçant manque, que CAPHV v0.10.1 est installé, qu'au
 moins un cluster Cluster API servi par CAPHV existe, que sa VIP est connue
 et qu'aucune mise à jour de Harvester n'est en cours, elle lance l'action
 suivie `capi-shim-auto-repair:<cluster>` (auteur `console`, visible dans
-l'Activité), qui recrée le remplaçant. Elle attend pendant un geste Cluster
-API, une réparation à la main, un déroulé de plan, ou un arrêt ou démarrage
-de ce cluster (console ou ligne de commande, lus dans les verrous sans les
+l'Activité), qui recrée le remplaçant. CAPHV v0.10.1 lit `ingress-expose`
+une fois par cluster, juste après l'apparition de la première machine de
+plan de contrôle de ce cluster : la garde continue donc pendant la création
+ou la suppression d'un cluster Cluster API et pendant un déroulé de plan.
+Elle n'attend que pendant l'installation, le retrait ou le nettoyage de la
+pile Cluster API, une réparation à la main, ou un arrêt ou démarrage de ce
+cluster (console ou ligne de commande, lus dans les verrous sans les
 prendre), et revérifie juste avant de lancer. Un échec est retenté après
 10 minutes, puis 20, jusqu'à 6 heures. Un cluster sans CAPHV n'est relu que
 toutes les 15 minutes. Quand CAPHV v1.10.0 ou plus est installé (il lit
@@ -377,8 +381,9 @@ notée une fois au journal et ignorée.
 
 Sans la garde (éteinte, ou console d'avant la 2.11.0), l'onglet
 Installation, le bandeau Clusters et la disponibilité des plans disent
-`ingress-expose-missing` et nomment les clusters Cluster API qui ne
-reçoivent plus de nouvelles machines. **Réparer l'adresse pour CAPHV**
+`ingress-expose-missing` et nomment les clusters Cluster API servis par
+CAPHV. Avec CAPHV v0.10.1, un nouveau cluster ne peut pas finir son
+provisionnement tant que le remplaçant manque. **Réparer l'adresse pour CAPHV**
 (administrateurs, action suivie `capi-repair-shim`, ou `harvester-capi
 repair-shim --cluster H`) recrée le remplaçant. Comme la garde
 (`harvester-capi shim-guard --components DIR [--dry-run] [--json]`), il ne

@@ -14,6 +14,12 @@ Mutations rapportées (rapport 2.11.0, 330 B) : « réparation pendant une mise
 CAPHV » (cas `no-caphv-clusters`) ; « préversion v1.10.0-rc1 comptée stable »
 (cas rc) ; « interrupteur ignoré » (test_guard_kill_switch) ; « relance à
 chaque tour après un échec » (test_guard_backoff).
+Revue finale (I-A, m4, m5) : « une création en cours retient la garde »
+(test_guard_runs_while_a_cluster_is_being_created) ; « tout verrou du cluster
+retient la garde » et « note périmée prise pour un retrait » (notes du
+verrou) ; « /proc/locks illisible = libre » et « journal à chaque tour »
+(test_guard_unreadable_proc_locks) ; « la ligne de commande essaie le
+verrou » (test_cli_shim_guard_peeks_the_deploy_lock).
 """
 
 import sys
@@ -215,6 +221,46 @@ def test_cli_error_step_on_refusal(cli, tmp_path, monkeypatch):
     upgrading(kube)
     assert cli.main(["shim-guard", "--kubeconfig", "/x", "--components", "/b"]) == 1
     assert seen[-1][:2] == ("compatibility", "error") and "upgrade-running" in seen[-1][2]
+
+
+@pytest.mark.parametrize("label,note,held,refused", [
+    ("Turtles removal holds the lock", {"run": "u1", "plan": "", "action": "capi-uninstall"}, True, True),
+    ("plan deployment holds the lock", {"run": "r1", "plan": "site"}, True, False),
+    ("stale uninstall note, lock free", {"run": "u1", "plan": "", "action": "capi-uninstall"}, False, False),
+])
+def test_cli_shim_guard_peeks_the_deploy_lock(cli, tmp_path, monkeypatch, label, note, held, refused):
+    """Revue finale m4 : le geste réel de la garde relit la note du verrou du
+    cluster par pread, sans jamais essayer LOCK_EX|LOCK_NB (un essai, même
+    rendu aussitôt, ferait échouer le vrai détenteur)."""
+    import fcntl
+    import json as _json
+    import os
+    monkeypatch.setenv("HARVESTER_OPS_STATE_DIR", str(tmp_path / "state"))
+    d = tmp_path / "state" / "deploy.d"
+    d.mkdir(parents=True)
+    lock = d / "h1.lock"
+    lock.write_text(_json.dumps(note) + "\n")
+    fd = os.open(lock, os.O_RDWR)
+    if held:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+    real, calls = fcntl.flock, []
+    monkeypatch.setattr(fcntl, "flock", lambda f, op: calls.append(op) or real(f, op))
+    kube = FakeKube(traefik_ip="172.16.3.100")
+    installed(kube)
+    clusters(kube, "apps/a")
+    seen = []
+    monkeypatch.setattr(cli, "kube_from", lambda a: (kube, "/x", None))
+    monkeypatch.setattr(cli, "components_from", lambda p: desc(tmp_path))
+    monkeypatch.setattr(cli, "step", lambda sid, st, msg="": seen.append((sid, st, msg)))
+    try:
+        rc = cli.main(["shim-guard", "--kubeconfig", "/x", "--components", "/b", "--cluster", "h1"])
+    finally:
+        os.close(fd)
+    assert calls == [], label
+    if refused:
+        assert rc == cli.EXIT_BLOCKED and kube.created == [] and "capi-uninstall-running" in seen[-1][2]
+    else:
+        assert rc == 0 and len(kube.created) == 1, (label, seen)
 
 
 # ---------------------------------------------------------------------------
@@ -455,13 +501,21 @@ def actions(wapp, monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("label,action,cluster,status,dry,busy", [
-    ("CAPI cluster creation", "capi-cluster-create:h1", "h1", "running", False, True),
+    # revue finale I-A : CAPHV v0.10.1 lit ingress-expose pendant la création
+    # (reconcileCloudProviderConfig, première machine de plan de contrôle) ;
+    # création, suppression et déroulé ne retiennent donc plus la garde
+    ("CAPI cluster creation", "capi-cluster-create:h1", "h1", "running", False, False),
+    ("CAPI create (plan chain)", "capi-create:h1", "h1", "running", False, False),
+    ("CAPI cluster deletion", "capi-cluster-delete:h1", "h1", "running", False, False),
+    ("CAPI delete (plan chain)", "capi-delete:h1", "h1", "running", False, False),
+    ("plan deployment", "deploy:h1", "h1", "running", False, False),
     ("CAPI install starting", "capi-install:h1", "h1", "starting", False, True),
     ("CAPI cleanup", "capi-cleanup-legacy:h1", "h1", "running", False, True),
     ("manual repair-shim", "capi-repair-shim:h1", "h1", "running", False, True),
     ("Turtles removal", "capi-uninstall:h1", "h1", "running", False, True),
-    ("plan deployment", "deploy:h1", "h1", "running", False, True),
     ("console shutdown", "shutdown", "h1", "running", False, True),
+    ("console startup", "startup", "h1", "running", False, True),
+    ("shutdown of another cluster", "shutdown", "h2", "running", False, False),
     ("gesture on another cluster", "capi-install:h2", "h2", "running", False, False),
     ("finished gesture", "capi-install:h1", "h1", "done", False, False),
     ("dry run", "capi-install:h1", "h1", "running", True, False),
@@ -472,16 +526,91 @@ def test_guard_busy_by_action(actions, wapp, label, action, cluster, status, dry
     assert bool(wapp._capi_shim_guard_busy("h1")) is busy, label
 
 
-def test_guard_busy_by_deploy_lock_without_taking_it(actions, wapp):
-    """Verrou d'un déroulé (ce processus ou la ligne de commande) : relu sans
-    être pris (un essai de verrou ferait échouer le vrai détenteur)."""
-    fd, _ = wapp._deploy_cluster_lock("h1", "run-1", "plan-a")
+def _hold_deploy_lock(wapp, note):
+    """Verrou du cluster tenu comme par la ligne de commande (autre
+    ouverture du fichier, flock), `note` écrite dedans."""
+    import fcntl
+    import json as _json
+    import os
+    lock = wapp._deploy_lock_path("h1")
+    fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    os.ftruncate(fd, 0)
+    os.pwrite(fd, (_json.dumps(note) + "\n").encode(), 0)
+    return fd
+
+
+@pytest.mark.parametrize("label,note,busy", [
+    ("Turtles removal from the command line", {"run": "u1", "plan": "", "action": "capi-uninstall"}, True),
+    ("plan deployment (creates a cluster)", {"run": "run-1", "plan": "plan-a"}, False),
+    ("machine renewal", {"run": "r2", "plan": "", "action": "capi-renew"}, False),
+    ("unreadable note", "not json", False),
+])
+def test_guard_busy_by_deploy_lock_note(actions, wapp, monkeypatch, label, note, busy):
+    """Revue finale I-A : verrou du cluster tenu par un autre processus, note
+    relue par pread sans prendre le verrou (m4) ; seul un retrait de la pile
+    retient la garde."""
+    import fcntl
+    import os
+    fd = _hold_deploy_lock(wapp, note)
+    real, calls = fcntl.flock, []
+    monkeypatch.setattr(fcntl, "flock", lambda f, op: calls.append(op) or real(f, op))
     try:
-        assert "deploy" in wapp._capi_shim_guard_busy("h1")
-        assert '"run-1"' in wapp._deploy_lock_path("h1").read_text()       # note du détenteur intacte
+        got = wapp._capi_shim_guard_busy("h1")
+        assert bool(got) is busy, (label, got)
+        assert calls == []                                     # jamais LOCK_EX|LOCK_NB
+        assert wapp._deploy_lock_path("h1").read_text().strip() != ""     # note du détenteur intacte
     finally:
-        wapp._flock_release(fd)
+        os.close(fd)
+
+
+def test_guard_ignores_a_stale_uninstall_note(actions, wapp):
+    """Note restée dans le fichier d'un retrait fini (verrou rendu) : rien."""
+    import os
+    fd = _hold_deploy_lock(wapp, {"run": "u1", "plan": "", "action": "capi-uninstall"})
+    os.close(fd)
     assert wapp._capi_shim_guard_busy("h1") is None
+
+
+def test_guard_runs_while_a_cluster_is_being_created(actions, wapp):
+    """Revue finale I-A, mutation « une création en cours retient la garde » :
+    création CAPI et déroulé en cours (action et verrou du cluster) ; la garde
+    réelle repose quand même le service."""
+    import os
+    actions["a1"] = Act("capi-cluster-create:h1", "h1")
+    actions["a2"] = Act("deploy:h1", "h1")
+    fd = _hold_deploy_lock(wapp, {"run": "a2", "plan": "site"})
+    try:
+        g, launched, _ = make_guard(wapp, {"h1": {"action": "repair", "reason": "removed-by-harvester"}})
+        g._busy = wapp._capi_shim_guard_busy
+        assert g.tick() == [("h1", "repair")]
+    finally:
+        os.close(fd)
+
+
+@pytest.mark.parametrize("label,lock,note,busy", [
+    ("uninstall note", "deploy", {"run": "u1", "plan": "", "action": "capi-uninstall"}, True),
+    ("plan note", "deploy", {"run": "run-1", "plan": "plan-a"}, False),
+    ("common.sh lock file", "common", None, True),
+    ("no lock file", None, None, False),
+])
+def test_guard_unreadable_proc_locks(actions, wapp, monkeypatch, caplog, label, lock, note, busy):
+    """Revue finale m5 : /proc/locks illisible = verrou supposé tenu, pour les
+    deux verrous, signalé une fois au journal."""
+    import logging
+    import os
+    monkeypatch.setattr(wapp, "_PROC_LOCKS", "/nonexistent/proc-locks")
+    monkeypatch.setattr(wapp, "_PROC_LOCKS_WARNED", [])
+    if lock == "deploy":
+        os.close(_hold_deploy_lock(wapp, note))                # note restée, verrou rendu
+    elif lock == "common":
+        wapp.LOG_DIR.mkdir(parents=True)
+        (wapp.LOG_DIR / ".lock-h1").write_text("shutdown pid 1\n")
+    with caplog.at_level(logging.WARNING):
+        assert bool(wapp._capi_shim_guard_busy("h1")) is busy, label
+        wapp._capi_shim_guard_busy("h1")
+    hits = [r for r in caplog.records if "/proc/locks" in r.getMessage()]
+    assert len(hits) == (1 if lock else 0), label
 
 
 def test_guard_busy_by_cli_shutdown(actions, wapp):

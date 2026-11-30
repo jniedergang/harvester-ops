@@ -63,9 +63,13 @@ This file summarises each minor release; per-patch detail lives in `git log`.
   2 minutes) launches the tracked action `capi-shim-auto-repair:<cluster>`
   (author `console`) when the stand-in is missing, CAPHV v0.10.1 is
   installed, CAPHV clusters exist, the VIP is known and no Harvester upgrade
-  runs. It waits while a Cluster API gesture, a manual repair, a plan or a
+  runs. CAPHV v0.10.1 reads the stand-in once per cluster, right after its
+  first control-plane machine exists, so the guard keeps working during a
+  cluster creation, a deletion and a plan. It waits only while the Cluster
+  API stack is installed, removed or cleaned up, a manual repair runs, or a
   shutdown or startup holds the cluster (locks read from `/proc/locks`,
-  never taken), checks again before launching, and backs off from 10
+  never taken; the note of the cluster lock is read with `pread`, and only a
+  stack removal holds the guard back), checks again before launching, and backs off from 10
   minutes to 6 hours after a failure. With CAPHV v1.10.0 or later it
   removes the stand-in (`capi-shim-auto-remove:<cluster>`), only if it
   still carries the console label, no other manager and the uid read.

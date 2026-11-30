@@ -350,10 +350,14 @@ declared cluster (read only, console kubeconfig). When the stand-in is
 missing, CAPHV v0.10.1 is installed, at least one Cluster API cluster served
 by CAPHV exists, its VIP is known and no Harvester upgrade runs, it starts
 the tracked action `capi-shim-auto-repair:<cluster>` (author `console`,
-visible in Activity) that creates the stand-in again. It waits while a
-Cluster API gesture, a manual repair, a deployment plan, or a shutdown or
-startup of that cluster runs (console or command line, read from the locks
-without taking them), and checks again just before it starts. A failure is
+visible in Activity) that creates the stand-in again. CAPHV v0.10.1 reads
+`ingress-expose` once per cluster, right after the first control-plane
+machine of that cluster exists, so the guard keeps working while a Cluster
+API cluster is created or deleted and while a deployment plan runs. It waits
+only while the Cluster API stack is installed, removed or cleaned up, a
+manual repair runs, or a shutdown or startup of that cluster runs (console
+or command line, read from the locks without taking them), and checks again
+just before it starts. A failure is
 retried after 10 minutes, then 20, up to 6 hours. A cluster without CAPHV
 is read again only every 15 minutes. When CAPHV v1.10.0 or later is
 installed (it reads `rke2-traefik`), the same guard removes the stand-in
@@ -366,8 +370,9 @@ once and ignored.
 
 Without the guard (switched off, or a console older than 2.11.0), the
 Installation tab, the Clusters banner and the plan readiness say
-`ingress-expose-missing` and name the Cluster API clusters that no longer
-get new machines. **Repair the address for CAPHV** (administrators, tracked
+`ingress-expose-missing` and name the Cluster API clusters served by CAPHV.
+With CAPHV v0.10.1, new clusters cannot finish provisioning while the
+stand-in is missing. **Repair the address for CAPHV** (administrators, tracked
 action `capi-repair-shim`, or `harvester-capi repair-shim --cluster H`)
 creates the stand-in again. Like the guard (`harvester-capi shim-guard
 --components DIR [--dry-run] [--json]`), it only creates: it never takes

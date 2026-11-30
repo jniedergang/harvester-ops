@@ -591,7 +591,7 @@ def cmd_shim_guard(args):
     tour) ; sans `--dry-run` : repose le service retiré par Harvester (CAPHV
     v0.10.1, clusters CAPHV présents, hors mise à jour) ou retire celui de la
     console quand le CAPHV installé est en v1.10.0 stable ou plus."""
-    if not args.dry_run and _refuse_during_uninstall(args, "providers"):
+    if not args.dry_run and _refuse_during_uninstall(args, "providers", peek=True):
         return EXIT_BLOCKED
     kube, _, _ = kube_from(args)
     desc = components_from(args.components)
@@ -894,8 +894,52 @@ def uninstall_refusal(harvester):
     return None
 
 
-def _refuse_during_uninstall(args, sid):
-    msg = uninstall_refusal(_harvester(args))
+def deploy_note_peek(harvester, proc_locks="/proc/locks"):
+    """Note {"run", "plan", ...} du verrou du cluster s'il est tenu, relue par
+    pread SANS jamais essayer le verrou (revue finale 2.11.0 m4) : la garde
+    automatique de la console passe toutes les deux minutes, un essai même
+    rendu aussitôt ferait échouer un détenteur qui le prend sans attendre.
+    Tenu = ligne FLOCK de /proc/locks sur le fichier ; /proc/locks illisible
+    = supposé tenu. None : fichier absent ou verrou libre."""
+    import re
+    if not harvester or not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$", harvester) or ".." in harvester:
+        return None
+    path = Path(_state()) / "deploy.d" / f"{harvester}.lock"
+    try:
+        fd = os.open(path, os.O_RDONLY)
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        key = f"{os.major(st.st_dev):02x}:{os.minor(st.st_dev):02x}:{st.st_ino}"
+        try:
+            with open(proc_locks, encoding="ascii", errors="replace") as f:
+                held = any(" FLOCK " in f" {line} " and key in line.split() for line in f)
+        except OSError:
+            held = True
+        if not held:
+            return None
+        note = os.pread(fd, 512, 0).decode(errors="replace").strip()
+    finally:
+        os.close(fd)
+    try:
+        holder = json.loads(note or "{}")
+    except ValueError:
+        holder = {}
+    return holder if isinstance(holder, dict) and holder else {"run": "?", "plan": "?"}
+
+
+def uninstall_refusal_peek(harvester):
+    """`uninstall_refusal` sans essai de verrou (note relue par pread)."""
+    holder = deploy_note_peek(harvester)
+    if holder and holder.get("action") == UNINSTALL_ACTION:
+        return (f"capi-uninstall-running: the Cluster API providers of this cluster are being removed "
+                f"(action {holder.get('run') or '?'})")
+    return None
+
+
+def _refuse_during_uninstall(args, sid, peek=False):
+    msg = (uninstall_refusal_peek if peek else uninstall_refusal)(_harvester(args))
     if msg:
         step(sid, "error", msg)
     return msg
