@@ -243,7 +243,8 @@ def make_guard(w, plans, on=True, clock=None):
         launched.append((cluster, plan["action"], run))
         return run
     g = w.CapiShimGuard(enabled=lambda: state["on"], probe=lambda c, comp: plans.get(c),
-                        launch=launch, clusters=lambda: list(plans), clock=clock or (lambda: 0.0))
+                        launch=launch, clusters=lambda: list(plans), clock=clock or (lambda: 0.0),
+                        busy=lambda c: None)
     return g, launched, state
 
 
@@ -324,3 +325,245 @@ def test_history_labels_in_five_languages():
     i18n = (ROOT / "web" / "static" / "js" / "i18n.js").read_text()
     assert i18n.count('"capi.hist.kind.shimAutoRepair"') == 5
     assert i18n.count('"capi.hist.kind.shimAutoRemove"') == 5
+
+
+# ---------------------------------------------------------------------------
+# Revue 2.11.0 : pose idempotente (I-1), suppression conditionnée (M-1)
+# ---------------------------------------------------------------------------
+def _race_create(kube, svc):
+    """Le service apparaît entre la lecture et l'écriture (la garde l'a posé
+    pendant l'installation)."""
+    real = kube.create
+
+    def create(obj, dry_run=False, field_manager=None):
+        kube.put("services", "kube-system", "ingress-expose", svc)
+        return real(obj, dry_run=dry_run, field_manager=field_manager)
+    kube.create = create
+
+
+@pytest.mark.parametrize("label,svc,raises,posed", [
+    ("our service, no other manager: accepted", OURS, None, False),
+    ("our label, foreign manager: refused", FOREIGN, "ingress-expose-appeared", None),
+    ("native ingress-expose: refused", NATIVE, "ingress-expose-appeared", None),
+])
+def test_pose_shim_is_idempotent_for_our_service(label, svc, raises, posed):
+    kube = FakeKube(traefik_ip="172.16.3.100")
+    _race_create(kube, svc)
+    if raises:
+        with pytest.raises(RuntimeError, match=raises):
+            cs._pose_shim(kube, "172.16.3.100")
+    else:
+        assert cs._pose_shim(kube, "172.16.3.100") is posed, label
+    assert kube.created == []
+
+
+def test_pose_shim_reports_a_real_creation():
+    kube = FakeKube(traefik_ip="172.16.3.100")
+    assert cs._pose_shim(kube, "172.16.3.100") is True
+    assert len(kube.created) == 1
+
+
+def test_install_survives_the_guard_posing_first(tmp_path):
+    """Installation et garde en même temps : l'installation trouve notre
+    service déjà posé (étiquette, aucun autre gestionnaire) et continue au
+    lieu d'échouer en `ingress-expose-appeared`."""
+    d = desc(tmp_path)
+    kube = FakeKube(traefik_ip="172.16.3.100")
+    _race_create(kube, OURS)
+    seen, step = steps()
+    st = cs.install(kube, d, step, sleep=lambda s: None)
+    assert st["ready"] and kube.created == []
+    assert ("compatibility", "done", "ingress-expose already posed by the console (VIP 172.16.3.100)") in seen
+
+
+def test_guard_reports_a_service_posed_meanwhile(tmp_path):
+    d = desc(tmp_path)
+    kube = FakeKube(traefik_ip="172.16.3.100")
+    installed(kube)
+    clusters(kube, "apps/a")
+    _race_create(kube, OURS)
+    seen, step = steps()
+    cs.shim_guard(kube, d["providers"], step)
+    assert seen[-1][:2] == ("compatibility", "done") and "already posed" in seen[-1][2]
+
+
+def test_remove_shim_deletes_the_object_it_read(monkeypatch):
+    """M-1 : suppression conditionnée par l'uid lu ; un service remplacé
+    entre la lecture et la suppression n'est pas supprimé."""
+    kube = FakeKube(ingress_expose=OURS)
+    uid = kube.get("services", "kube-system", "ingress-expose")["metadata"]["uid"]
+    assert cs.remove_shim(kube, steps()[1]) is True
+    assert kube.deleted_uids == [uid]
+
+    kube = FakeKube(ingress_expose=OURS)
+    real_get = kube.get
+
+    def get(kind, ns, name, managed_fields=False):
+        o = real_get(kind, ns, name, managed_fields)
+        if name == "ingress-expose":
+            kube.put("services", "kube-system", "ingress-expose", OURS)      # remplacé : nouvel uid
+        return o
+    kube.get = get
+    seen, step = steps()
+    assert cs.remove_shim(kube, step) is False
+    assert kube.deleted == [] and "changed meanwhile" in seen[-1][2]
+
+
+def test_kube_delete_with_uid_sends_preconditions(monkeypatch, tmp_path):
+    import json as _json
+    import kube as kmod
+    seen = {}
+
+    def run(cmd, **kw):
+        seen["cmd"] = cmd
+        f = cmd[cmd.index("-f") + 1]
+        seen["body"] = _json.loads(Path(f).read_text())
+        seen["mode"] = oct(Path(f).stat().st_mode & 0o777)
+
+        class P:
+            returncode, stdout, stderr = 0, "", ""
+        return P()
+    monkeypatch.setattr(kmod.subprocess, "run", run)
+    k = kmod.Kube(str(tmp_path / "kc"))
+    k.delete("services", "kube-system", "ingress-expose", uid="u-1")
+    assert seen["cmd"][3:6] == ["delete", "--raw", "/api/v1/namespaces/kube-system/services/ingress-expose"]
+    assert seen["body"]["preconditions"] == {"uid": "u-1"} and seen["mode"] == "0o600"
+    with pytest.raises(ValueError):
+        k.delete("capiproviders.turtles-capi.cattle.io", "x", "y", uid="u")
+
+
+# ---------------------------------------------------------------------------
+# Revue 2.11.0 I-1 / M-3 : la garde laisse un cluster occupé
+# ---------------------------------------------------------------------------
+class Act:
+    def __init__(self, action, cluster, status="running", dry_run=False):
+        self.action, self.cluster, self.status, self.dry_run = action, cluster, status, dry_run
+        self.id = "a1"
+
+
+@pytest.fixture()
+def actions(wapp, monkeypatch, tmp_path):
+    monkeypatch.setattr(wapp, "LOG_DIR", tmp_path / "logs")
+    monkeypatch.setattr(wapp, "_deploy_state", lambda: str(tmp_path / "state"))
+    with wapp.ACTIONS_LOCK:
+        before = dict(wapp.ACTIONS)
+        wapp.ACTIONS.clear()
+    yield wapp.ACTIONS
+    with wapp.ACTIONS_LOCK:
+        wapp.ACTIONS.clear()
+        wapp.ACTIONS.update(before)
+
+
+@pytest.mark.parametrize("label,action,cluster,status,dry,busy", [
+    ("CAPI cluster creation", "capi-cluster-create:h1", "h1", "running", False, True),
+    ("CAPI install starting", "capi-install:h1", "h1", "starting", False, True),
+    ("CAPI cleanup", "capi-cleanup-legacy:h1", "h1", "running", False, True),
+    ("manual repair-shim", "capi-repair-shim:h1", "h1", "running", False, True),
+    ("Turtles removal", "capi-uninstall:h1", "h1", "running", False, True),
+    ("plan deployment", "deploy:h1", "h1", "running", False, True),
+    ("console shutdown", "shutdown", "h1", "running", False, True),
+    ("gesture on another cluster", "capi-install:h2", "h2", "running", False, False),
+    ("finished gesture", "capi-install:h1", "h1", "done", False, False),
+    ("dry run", "capi-install:h1", "h1", "running", True, False),
+    ("unrelated action", "vm-start:h1", "h1", "running", False, False),
+])
+def test_guard_busy_by_action(actions, wapp, label, action, cluster, status, dry, busy):
+    actions["a1"] = Act(action, cluster, status, dry)
+    assert bool(wapp._capi_shim_guard_busy("h1")) is busy, label
+
+
+def test_guard_busy_by_deploy_lock_without_taking_it(actions, wapp):
+    """Verrou d'un déroulé (ce processus ou la ligne de commande) : relu sans
+    être pris (un essai de verrou ferait échouer le vrai détenteur)."""
+    fd, _ = wapp._deploy_cluster_lock("h1", "run-1", "plan-a")
+    try:
+        assert "deploy" in wapp._capi_shim_guard_busy("h1")
+        assert '"run-1"' in wapp._deploy_lock_path("h1").read_text()       # note du détenteur intacte
+    finally:
+        wapp._flock_release(fd)
+    assert wapp._capi_shim_guard_busy("h1") is None
+
+
+def test_guard_busy_by_cli_shutdown(actions, wapp):
+    """Arrêt lancé en ligne de commande : verrou `.lock-<cluster>` de
+    common.sh tenu (flock), relu sans le prendre."""
+    import fcntl
+    import os
+    wapp.LOG_DIR.mkdir(parents=True)
+    lock = wapp.LOG_DIR / ".lock-h1"
+    lock.write_text("shutdown pid 1 since 2026-11-30 10:00:00\n")
+    fd = os.open(lock, os.O_RDWR)
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    try:
+        assert "shutdown" in wapp._capi_shim_guard_busy("h1")
+    finally:
+        os.close(fd)
+    assert wapp._capi_shim_guard_busy("h1") is None          # fichier resté, verrou rendu
+
+
+def test_guard_skips_a_busy_cluster(wapp):
+    probed = []
+    busy = {"h1": "capi-install:h1"}
+    g, launched, _ = make_guard(wapp, {"h1": {"action": "repair"}, "h2": {"action": "repair"}})
+    real = g._probe
+    g._probe = lambda c, comp: probed.append(c) or real(c, comp)
+    g._busy = lambda c: busy.get(c)
+    assert g.tick() == [("h2", "repair")] and probed == ["h2"]
+
+
+def test_guard_rechecks_busy_just_before_launching(wapp):
+    """Un geste démarré pendant la lecture du plan : rien n'est lancé."""
+    state = {"n": 0}
+
+    def busy(c):
+        state["n"] += 1
+        return "deploy:h1" if state["n"] > 1 else None
+    g, launched, _ = make_guard(wapp, {"h1": {"action": "repair"}})
+    g._busy = busy
+    assert g.tick() == [] and launched == []
+
+
+def test_guard_caches_clusters_without_caphv(wapp):
+    now = {"t": 0.0}
+    probed = []
+    plans = {"h1": {"action": None, "reason": "no-caphv"}}
+    g, launched, _ = make_guard(wapp, plans, clock=lambda: now["t"])
+    real = g._probe
+    g._probe = lambda c, comp: probed.append(c) or real(c, comp)
+    g.tick()
+    g.tick()
+    assert probed == ["h1"]
+    now["t"] = wapp.CAPI_SHIM_GUARD_NO_CAPHV_S + 1
+    g.tick()
+    assert probed == ["h1", "h1"]
+
+
+def test_guard_cache_dropped_when_a_capi_gesture_runs(wapp):
+    probed = []
+    busy = {}
+    g, launched, _ = make_guard(wapp, {"h1": {"action": None, "reason": "no-caphv"}})
+    real = g._probe
+    g._probe = lambda c, comp: probed.append(c) or real(c, comp)
+    g._busy = lambda c: busy.get(c)
+    g.tick()
+    busy["h1"] = "capi-install:h1"              # installation de la pile : relire ensuite
+    g.tick()
+    busy.clear()
+    g.tick()
+    assert probed == ["h1", "h1"]
+
+
+@pytest.mark.parametrize("value,enabled,warned", [
+    (False, False, False), (True, True, False), (None, True, False),
+    ("false", True, True), (0, True, True), ("no", True, True),
+])
+def test_guard_kill_switch_non_bool_warns(wapp, monkeypatch, caplog, value, enabled, warned):
+    import logging
+    wapp._CAPI_SHIM_GUARD_WARNED.clear()
+    cfg = {"capi": {"auto_repair_shim": value}} if value is not None else {"capi": {}}
+    monkeypatch.setattr(wapp, "load_config_ro", lambda: cfg)
+    with caplog.at_level(logging.WARNING):
+        assert wapp._capi_shim_guard_enabled() is enabled
+        wapp._capi_shim_guard_enabled()
+    hits = [r for r in caplog.records if "auto_repair_shim" in r.getMessage()]
+    assert len(hits) == (1 if warned else 0)                  # une fois, pas à chaque tour

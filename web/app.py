@@ -24133,9 +24133,74 @@ CAPI_SHIM_GUARD_BACKOFF_MAX_S = 6 * 3600
 CAPI_SHIM_GUARD_LABELS = {"repair": "capi-shim-auto-repair", "remove": "capi-shim-auto-remove"}
 
 
+CAPI_SHIM_GUARD_NO_CAPHV_S = 900     # cluster sans CAPHV : relu toutes les 15 min (revue M-3)
+_CAPI_SHIM_GUARD_WARNED = set()
+
+
 def _capi_shim_guard_enabled():
+    """Seul un vrai `false` coupe la garde ; une autre valeur (« false »
+    entre guillemets, 0...) est signalée une fois au journal et laisse la
+    garde active (revue 2.11.0 M-2)."""
     cfg = load_config_ro().get("capi") or {}
-    return not (isinstance(cfg, dict) and cfg.get("auto_repair_shim") is False)
+    if not isinstance(cfg, dict):
+        return True
+    value = cfg.get("auto_repair_shim")
+    if value is not None and not isinstance(value, bool):
+        key = repr(value)
+        if key not in _CAPI_SHIM_GUARD_WARNED:
+            _CAPI_SHIM_GUARD_WARNED.add(key)
+            log_watch.warning("config: capi.auto_repair_shim must be true or false (got %s); "
+                              "the ingress-expose guard stays on", type(value).__name__)
+        return True
+    return value is not False
+
+
+def _flock_held(path):
+    """Vrai si un verrou flock est tenu sur `path`, relu dans /proc/locks
+    SANS le prendre : un essai de verrou, même rendu aussitôt, ferait
+    échouer le vrai détenteur qui le prend sans attendre (outil de la pile,
+    common.sh). None si l'on ne sait pas le dire."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return False
+    key = f"{os.major(st.st_dev):02x}:{os.minor(st.st_dev):02x}:{st.st_ino}"
+    try:
+        with open("/proc/locks", encoding="ascii", errors="replace") as f:
+            return any(" FLOCK " in f" {line} " and key in line.split() for line in f)
+    except OSError:
+        return None
+
+
+_CAPI_SHIM_GUARD_BUSY_PREFIXES = CAPI_GESTURE_PREFIXES + ("capi-repair-shim:", CAPI_UNINSTALL_PREFIX)
+
+
+def _capi_shim_guard_busy(cluster):
+    """Ce qui tient le cluster (la garde le laisse ce tour-ci), ou None
+    (revue 2.11.0 I-1, M-3) : geste Cluster API ou réparation manuelle en
+    cours, déroulé de plan (action ou verrou du cluster, console ou ligne de
+    commande), arrêt ou démarrage du cluster (console, ou ligne de commande
+    par le verrou de common.sh). Lecture seule : aucun verrou n'est pris."""
+    with ACTIONS_LOCK:
+        runs = list(ACTIONS.values())
+    for r in runs:
+        if getattr(r, "status", None) not in ("starting", "running") or getattr(r, "dry_run", False):
+            continue
+        act = str(getattr(r, "action", ""))
+        if act == f"{DEPLOY_PREFIX}{cluster}":
+            return act
+        if getattr(r, "cluster", None) == cluster and (act.startswith(_CAPI_SHIM_GUARD_BUSY_PREFIXES)
+                                                       or act in CLUSTER_SEQUENCES):
+            return act
+    try:
+        lock = _deploy_lock_path(cluster)
+    except (ValueError, OSError):
+        lock = None
+    if lock is not None and _flock_held(lock) is not False:
+        return "deploy-lock"
+    if _flock_held(LOG_DIR / f".lock-{cluster}"):
+        return "shutdown-or-startup"
+    return None
 
 
 class CapiShimGuard:
@@ -24147,14 +24212,16 @@ class CapiShimGuard:
     _RUNNING = ("running", "pending", "queued", "starting")
 
     def __init__(self, enabled=_capi_shim_guard_enabled, probe=None, launch=None, clock=time.monotonic,
-                 clusters=None):
+                 clusters=None, busy=None):
         self._enabled, self._clock = enabled, clock
+        self._busy = busy or _capi_shim_guard_busy
         self._probe = probe or self._probe_cluster
         self._launch = launch or self._launch_guard
         self._clusters = clusters or (lambda: [c.get("name") for c in load_config_ro().get("clusters", [])
                                                if c.get("name")])
         self.runs = {}          # cluster -> action lancée par ce fil
         self.backoff = {}       # cluster -> {"failures", "next_at"}
+        self.no_caphv = {}      # cluster -> instant de la prochaine lecture (revue M-3)
         self._stop = threading.Event()
         self._thread = None
 
@@ -24225,11 +24292,25 @@ class CapiShimGuard:
             wait = self.backoff.get(cluster)
             if wait and self._clock() < wait["next_at"]:
                 continue
+            if self._busy(cluster):
+                # geste Cluster API, déroulé, arrêt ou démarrage en cours : au
+                # tour suivant ; une installation de la pile invalide aussi
+                # le « sans CAPHV » gardé
+                self.no_caphv.pop(cluster, None)
+                continue
+            if self._clock() < self.no_caphv.get(cluster, float("-inf")):
+                continue
             plan = self._probe(cluster, comp)
+            if plan and plan.get("reason") == "no-caphv":
+                self.no_caphv[cluster] = self._clock() + CAPI_SHIM_GUARD_NO_CAPHV_S
+            else:
+                self.no_caphv.pop(cluster, None)
             if not plan or plan.get("action") not in CAPI_SHIM_GUARD_LABELS:
                 continue
             if not self._enabled():         # coupé pendant la lecture
                 break
+            if self._busy(cluster):         # geste démarré pendant la lecture
+                continue
             run = self._launch(cluster, comp, plan)
             if run:
                 if hasattr(run, "status"):
