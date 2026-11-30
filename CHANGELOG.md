@@ -4,6 +4,193 @@ All notable changes to this project will be documented here.
 Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This file summarises each minor release; per-patch detail lives in `git log`.
 
+## [2.11.0] - 2026-11-30 - Reports: VM audits of one or several clusters
+
+### Added
+- **Reports section** (decisions 338, 345 to 360). A first-level entry,
+  between Migrations and Shared resources, runs a read-only audit of the
+  VMs of one or several clusters (20 at most) with harvester-reports 0.2.0
+  and keeps one combined report: a part per cluster, counters per cluster
+  and in total, and what could not be read shown per cluster, never counted
+  as compliant. 18 rules: emulated hardware, Windows settings, domain
+  controllers, guest agent, drivers, placement, network, migration, node
+  overcommit, and three Prometheus rules.
+- **Check before launch** (no action): per cluster, reachable or not, what
+  the person may list (full rights, partial rights, unreachable) and the
+  rules that will not be evaluable. Partial and unreachable clusters can
+  still be audited.
+- **Audits with the rights of the person** (decision 339): the kubeconfig of
+  each cluster is resolved in the request (Rancher session, impersonated
+  identity, or the console account when no identity applies), never the
+  console's for a person. A refused list becomes a `read_failed` error with
+  its kind. Any signed-in person may run an audit: one per person, three in
+  the console (`report-running`, `reports-busy`). Tracked action
+  `report-run:<id>`, one step per cluster, cancel from the dock (nothing is
+  stored, decision 360).
+- **Report page**: per-cluster summary and errors, the harvester-reports
+  HTML in an isolated frame (`sandbox` without `allow-scripts`, own CSP
+  `default-src 'none'`, `frame-ancestors 'self'`, documentation links in a
+  new tab without `window.opener`), downloads of HTML, JSON, VMs CSV and
+  findings CSV (leading `cluster` column), **Run again**, **Delete**
+  (administrators, tracked action `report-delete:<id>`).
+- **Visibility** (decision 347): a report, its action, its stream and its
+  Activity row are visible to its author and to administrators only; 404
+  for anyone else. A Rancher session author carries its Rancher server.
+- **Retention** (decision 346): 20 reports per set of clusters and author,
+  200 in total; beyond, the oldest report of the most prolific author goes,
+  and a non-administrator's audit only removes that person's reports.
+  Reports are stored once (`<state>/reports/ar-<id>/`, four rendered files
+  and `meta.json`) and never rendered again.
+- **Settings without restart**: `<state>/reports-settings.json` (retention,
+  limits, kubectl timeout, run timeout, guest default) and
+  `<state>/reports-config.yaml` (thresholds of the rules), read at each
+  launch (decision 356).
+- **`harvester-audit`** (decisions 336, 355): `check`, `run`, `list`,
+  `export`, `delete`, in the image and installed by `install.sh`. Each
+  `--cluster` takes the `--kubeconfig` that follows it; `KUBECONFIG` and
+  `~/.kube` are never read. `run --bundle` audits a Harvester support bundle
+  offline (command line only; the upload in the interface comes with
+  decision 342). Exit codes 0, 3 (stored with errors), 1, 2.
+- **Embedded harvester-reports wheel** (decision 335): version and SHA-256
+  pinned in `scripts/embedded-providers.env`, fetched by
+  `scripts/fetch-harvester-reports.sh` during `package.sh` (HTTPS only, or
+  `HARVESTER_REPORTS_WHEEL=<file>`), refused on any mismatch, installed in
+  the image with `pip --no-index --require-hashes` (the build fails if the
+  import fails). `make vendor-reports` fills `web/vendor/` for development.
+- **The console recreates the CAPHV `ingress-expose` stand-in by itself**
+  (decision 330 B). Harvester 1.9.x deletes it each time its controller
+  starts under Traefik. A background guard (90 s after start, then every
+  2 minutes) launches the tracked action `capi-shim-auto-repair:<cluster>`
+  (author `console`) when the stand-in is missing, CAPHV v0.10.1 is
+  installed, CAPHV clusters exist, the VIP is known and no Harvester upgrade
+  runs. It waits while a Cluster API gesture, a manual repair, a plan or a
+  shutdown or startup holds the cluster (locks read from `/proc/locks`,
+  never taken), checks again before launching, and backs off from 10
+  minutes to 6 hours after a failure. With CAPHV v1.10.0 or later it
+  removes the stand-in (`capi-shim-auto-remove:<cluster>`), only if it
+  still carries the console label, no other manager and the uid read.
+  Kill-switch without restart: `capi: {auto_repair_shim: false}` in
+  `config.yaml`. Same logic from the command line: `harvester-capi
+  shim-guard --components DIR [--dry-run] [--json]`.
+
+### Changed
+- `web/requirements-embedded.txt` holds the hash-pinned line of
+  harvester-reports instead of `web/requirements.txt`: a development `pip
+  install -r requirements.txt` would look for it on PyPI, where it is not.
+  The lock file is not regenerated; that line is the lock entry.
+- Posing the CAPHV stand-in is idempotent: a stand-in of the console already
+  in place is reported "already posed" by install, repair and the guard
+  instead of failing with `ingress-expose-appeared`.
+- `Kube.delete(..., uid=)` deletes a core object only if it still carries
+  the uid read (`preconditions.uid`).
+- Parity table `AS_OF` 2.11.0 (no line changed: Reports is not a Harvester
+  menu).
+
+### Fixed
+- **Usage gauges said 0 %** when the cluster has no metrics-server; the used
+  value is now a dash with an empty bar.
+- `harvester-audit --failed NAME=CODE` was silently ignored with `--bundle`
+  and for a name not given by `--cluster`; it is now refused (usage error).
+- `harvester-audit run --out DIR` read every cluster, then stopped on a
+  Python traceback when `DIR` could not be written (seen in the image, where
+  the tool runs as another user); it is now checked before any read.
+
+### Internal
+- `bin/lib/audit_reports.py` is the only importer of `harvester_reports`
+  (0.2.0 API, with a 0.1.0 command line fallback kept for an image without
+  the wheel); `bin/lib/reports_store.py` stores and retains reports;
+  `web/static/js/reports.js` draws the section (117 strings in five
+  languages).
+- The fake library of the tests raises like the released 0.2.0 (optional
+  `code`, `ConfigError` for a missing kubeconfig, strict `from_dict`);
+  contract tests marked `real_library` run against the real wheel when it is
+  in `web/vendor/` or given by `HARVESTER_REPORTS_WHEEL`.
+
+### Tests
+- API: adapter (0.2.0 and 0.1.0 modes, failed clusters, typed errors,
+  scrubbed messages, merge order, duplicates), store (atomic writes,
+  retention per author and scope, cap and ties, visibility, `.part` and
+  `.del` cleanup, symlinks), tool (exit codes, `--kubeconfig` pairing, no
+  `KUBECONFIG`, private kubectl home, `--failed` without its cluster,
+  unwritable `--out`, reused report id, crash while rendering), routes
+  (roles, 404 for others, cancel by the author, concurrency, CSP of `/view`
+  and downloads), wheel fetch (right and wrong pin, redirect to http, local
+  override, pruning), shim guard (busy sources, re-check before launch,
+  kill-switch values, backoff, no-CAPHV cache, uid kept, foreign manager).
+  Each guard was also checked by a deliberate mutation of the code.
+- E2E: Reports list, launch window, report page and frame, delete for
+  administrators only, unknown report, usage gauges without live metrics.
+- Full suites: API 16065 passed, 11 skipped; E2E 1449 passed (a first run
+  failed only on the menu-order assertion of the GPU test, fixed).
+
+### Verified
+Bench of 30/11/2026: harv1 (Harvester 1.9.1, CAPHV v0.10.1), harvlab2
+(1.9.0, nested on node2), a console instance of its own (free port, own
+state), harvester-reports 0.2.0 from the LOCAL wheel (sha256 equal to the
+pin; the GitHub release is not published yet).
+- **R1** Report of harv1 by a local administrator: 17 VMs, 23 findings,
+  counters per rule equal to a manual `audit()` with the same kubeconfig,
+  and to harvester-reports 0.1.0 (same VMs, findings and counters).
+  kubectl got `--kubeconfig` and `--cache-dir`, an environment of `PATH`
+  and `HOME` only, no `KUBECONFIG` (`strace`).
+- **R2** Combined report harv1 + harvlab2: one part per cluster, counters
+  per cluster and total, both CSV with the `cluster` column.
+- **R3** harvlab2 stopped: the check said unreachable, the report was stored
+  with harv1 complete and harvlab2 `cluster_unreachable`, state Partial in
+  the list, exit code 3.
+- **R4** Delegated identity limited to `default` on harv1: check
+  `partial_rights` with 18 rules not evaluable; report with 0 VMs, 5
+  `read_failed` with their kinds, 17 rules with nothing evaluated, identity
+  recorded; visible to its author and the administrator. Bench Role removed.
+- **R5** Real harv1 report in Chromium and Firefox: sandbox exact, script
+  blocked, 17 VM rows, documentation link in a new tab without opener;
+  headers of `/view`, of the downloads and of the console page read by
+  request (global CSP unchanged elsewhere).
+- **R6** 21 runs of the same scope from the command line: 20 kept, the first
+  removed, other scopes and authors untouched; a viewer got 404 on another
+  person's report and 403 on delete; deletion by the administrator as a
+  tracked action.
+- **R7** OpenBao mode A (bench OpenBao 2.7.2 on 127.0.0.1:8210), a console
+  cluster whose kubeconfig and SSH key were moved to OpenBao: audit done,
+  the kubeconfig copy only on tmpfs, nothing in `<state>/reports/` but the
+  five files, no client certificate, key, AppRole role id or bench token in
+  `actions.db`, the logs or the reports.
+- **R8** `package.sh` with a wrong wheel: refused (checksum mismatch, exit
+  1). Image built with the right wheel: `harvester-reports 0.2.0`
+  installed; `harvester-audit run --cluster harv1` from the container, and
+  `run --bundle` on a support bundle of harv1 made by the console, with
+  `--network=none`.
+- **R9** Cancel from the dock during the read: nothing stored, no `.part`
+  left, Activity "cancelled".
+- Mute API server (accepts, never answers): every kind `read_timeout`, the
+  audit bounded (6 x `kubectl_timeout_s`), no other exception.
+- **330 B**: child cluster `hops-c2110` created by the console on harv1
+  (after a manual repair: the stand-in was gone since the boot, and no
+  CAPHV cluster existed so the guard rightly did nothing). Harvester's
+  controller restarted: it deleted the stand-in at 20:45:46; the guard
+  waited while the creation action ran, then at the next pass (20:49:18)
+  launched `capi-shim-auto-repair:harv1`, shown in Activity (author
+  console, reason removed-by-harvester), stand-in recreated with field
+  manager `harvester-ops`. Kill-switch `false` set without restart: two
+  passes, nothing recreated. Back to on while a `flock` held the common.sh
+  lock of harv1: two passes skipped, recreated at the first pass after the
+  release. `Kube.delete(uid=)` on a bench ConfigMap: wrong uid refused with
+  Conflict and the object kept, right uid deleted. Child cluster deleted
+  afterwards.
+
+### Not verified
+- The **published** wheel: its GitHub asset hash must equal the pin at
+  release (`pytest tests/api/test_reports_vendor_2110.py --live -k
+  published`); until then `package.sh` needs `HARVESTER_REPORTS_WHEEL`.
+- The Rancher half of R4 (a Rancher user reader of a project, the Rancher
+  proxy, `guestosinfo` through it): `rancher-manager` was off and no VM ran
+  on harv1. The Rancher session in the report frame was not tried either.
+- Prometheus rules (MET-*): never evaluable in 2.11.0 (decision 359).
+- Support bundles in the interface: command line only (decision 342).
+- Automatic removal of the stand-in with CAPHV v1.10.0 (not released).
+- A fleet of hundreds of live VMs, Rancher behind Active Directory or SAML,
+  a Harvester 1.8 cluster: no such bench.
+
 ## [2.10.2] - 2026-11-28 - CAPHV identities updated by the console
 
 ### Added
