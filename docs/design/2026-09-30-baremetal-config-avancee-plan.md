@@ -127,8 +127,6 @@ BMC simulées comme les autres e2e) et un test source si le DOM est fragile.
 
 ### Task 4 : vérification réelle, doc, release
 
-(Faite par le contrôleur, pas par un sous-agent.)
-
 - Nœud imbriqué sur node2 installé par `harvlab.sh` avec une
   configuration issue de la nouvelle fonction (4 cartes virtio, réseau
   libvirt isolé pour le stockage), vérifications listées dans la

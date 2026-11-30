@@ -370,7 +370,7 @@ harvester-vm-transfer import  --to B --in fichier.hvx [--serve-address ip:port] 
 - **Navigateur** (`tests/e2e/`) : l'assistant affiche un blocage et empêche le
   lancement, le magasin liste un export.
 - **Réel**, sur un banc à deux clusters de même version tous deux sur node2
-  (harvlab et un second cluster imbriqué, voir le CLAUDE.md global) :
+  (harvlab et un second cluster imbriqué) :
   1. d'abord les deux points à vérifier (CDI importe un `.raw.gz` dans une
      classe Longhorn ; Harvester accepte une VM sur un volume ainsi créé) ;
   2. transfert par cible commune (NFS dédié au banc), en arrêt simple puis en
