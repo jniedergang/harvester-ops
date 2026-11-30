@@ -159,9 +159,9 @@
     const pct = (x) => (total ? Math.min(100, Math.round((x / total) * 100)) : 0);
     const measured = used != null;
     return `<div class="usage-gauge tip" data-tip="${esc(tip)}">
-      <div class="usage-head"><strong>${esc(title)}</strong><span>${measured ? `${esc(pct(used))} %` : '\u2014'}</span></div>
+      <div class="usage-head"><strong>${esc(title)}</strong><span>${measured ? `${esc(pct(used))} %` : '\u2013'}</span></div>
       <div class="usage-bar"><span class="usage-reserved" style="width:${pct(reserved)}%"></span><span class="usage-used" style="width:${pct(used)}%"></span></div>
-      <div class="usage-legend"><span>${esc(tr('ev.used'))} ${measured ? esc(fmt(used)) : '\u2014'}</span>${reserved != null ? `<span>${esc(tr('ev.reserved'))} ${esc(fmt(reserved))}</span>` : ''}<span>${esc(tr('ev.total'))} ${esc(fmt(total))}</span></div>
+      <div class="usage-legend"><span>${esc(tr('ev.used'))} ${measured ? esc(fmt(used)) : '\u2013'}</span>${reserved != null ? `<span>${esc(tr('ev.reserved'))} ${esc(fmt(reserved))}</span>` : ''}<span>${esc(tr('ev.total'))} ${esc(fmt(total))}</span></div>
       ${extra ? `<div class="usage-legend res-dim">${extra}</div>` : ''}</div>`;
   }
 

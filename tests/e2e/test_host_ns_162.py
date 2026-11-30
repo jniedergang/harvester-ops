@@ -272,9 +272,9 @@ def test_usage_gauges_without_live_metrics(ui):
     expect(gauges).to_have_count(3, timeout=8000)
     for i, reserved, total in ((0, "4", "8"), (1, "16 GiB", "32 GiB")):        # interface en français
         g = gauges.nth(i)
-        expect(g.locator(".usage-head span")).to_have_text("\u2014")
+        expect(g.locator(".usage-head span")).to_have_text("\u2013")
         expect(g).not_to_contain_text("0 %")
-        expect(g.locator(".usage-legend").first).to_contain_text("utilisé \u2014")
+        expect(g.locator(".usage-legend").first).to_contain_text("utilisé \u2013")
         expect(g.locator(".usage-legend").first).to_contain_text(f"réservé {reserved}")
         expect(g.locator(".usage-legend").first).to_contain_text(f"total {total}")
         expect(g).to_contain_text("Pas de mesure en direct")
