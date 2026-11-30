@@ -80,7 +80,8 @@ RUN chmod +x /usr/local/bin/harvester-*.sh /usr/local/bin/harvester-*.py /usr/lo
     ln -sf /usr/local/bin/harvester-capi.py /usr/local/bin/harvester-capi && \
     ln -sf /usr/local/bin/harvester-network.py /usr/local/bin/harvester-network && \
     ln -sf /usr/local/bin/harvester-resources.py /usr/local/bin/harvester-resources && \
-    ln -sf /usr/local/bin/harvester-baremetal.py /usr/local/bin/harvester-baremetal
+    ln -sf /usr/local/bin/harvester-baremetal.py /usr/local/bin/harvester-baremetal && \
+    ln -sf /usr/local/bin/harvester-audit.py /usr/local/bin/harvester-audit
 
 # Copy web app (with bundled wheels for airgap)
 COPY web/                /opt/harvester-ops/web/
@@ -92,10 +93,18 @@ COPY VERSION CHANGELOG.md /opt/harvester-ops/
 COPY config/update-signers /opt/harvester-ops/update-signers
 
 # Install Python deps — prefer offline wheels if present (set during build)
+# 2.11.0 : harvester-reports (absent de PyPI) vient de web/vendor, vérifié
+# par sa somme épinglée (requirements-embedded.txt) ; si web/vendor porte des
+# roues, l'image échoue sans elle ; web/vendor vide (SKIP_WHEELS=1) :
+# avertissement, section Rapports indisponible
 RUN if [ -d /opt/harvester-ops/web/vendor ] && [ "$(ls -A /opt/harvester-ops/web/vendor 2>/dev/null)" ]; then \
         pip install --no-index --find-links=/opt/harvester-ops/web/vendor \
-            -r /opt/harvester-ops/web/requirements.txt; \
+            -r /opt/harvester-ops/web/requirements.txt && \
+        pip install --no-index --find-links=/opt/harvester-ops/web/vendor --no-deps --require-hashes \
+            -r /opt/harvester-ops/web/requirements-embedded.txt && \
+        python3 -c "import harvester_reports"; \
     else \
+        echo "web/vendor is empty: harvester-reports (not on PyPI) is not installed, the Reports section stays unavailable" >&2; \
         pip install --no-cache-dir -r /opt/harvester-ops/web/requirements.txt; \
     fi
 

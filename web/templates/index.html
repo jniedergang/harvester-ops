@@ -104,6 +104,12 @@
           <span class="tab-icon" data-icon="migrate"></span>
           <span class="sidebar-label" data-i18n="hnav.migrations">Migrations</span>
         </a>
+        <!-- 2.11.0 (point 358) : Rapports, audits de flotte entre Migrations et les ressources partagées -->
+        <a class="tab hnav-entry" data-hnav="root" data-hnav-root="reports" href="#reports"
+           data-i18n-title="hnav.reportsTip" title="Read-only audits of the VMs of one or several clusters">
+          <span class="tab-icon" data-icon="general"></span>
+          <span class="sidebar-label" data-i18n="hnav.reports">Reports</span>
+        </a>
         <!-- 2.0.0 (tâche 9) : ressources partagées, automatisation et activité,
              racines de flotte (aucun hôte courant) -->
         <div class="hnav-sec sidebar-label" data-i18n="tab.shared">Shared resources</div>
@@ -908,6 +914,13 @@
       <div class="avm-host ct-host" id="all-containers-host"></div>
     </section>
 
+    <!-- RAPPORTS : 2.11.0, audits en lecture seule (harvester-reports) d'un ou de plusieurs clusters -->
+    <section id="tab-reports" class="tab-content">
+      <h1 data-i18n="reports.title">Reports</h1>
+      <p class="hint" data-i18n="reports.hint">Read-only audits of the VMs of one or several clusters: emulated hardware, Windows settings, guest agent, placement, network and node overcommit. Each report is read with your own rights; what could not be read is shown, never counted as compliant.</p>
+      <div class="na-host" id="reports-host"></div>
+    </section>
+
     <!-- GPU : v1.93.0, l'inventaire des GPU de la flotte (Shared resources) -->
     <section id="tab-gpus" class="tab-content">
       <h1 data-i18n="gpu.title">GPU</h1>
@@ -1498,6 +1511,7 @@
   <script src="/static/js/gpus.js"></script>
   <script src="/static/js/bookings.js"></script>
   <script src="/static/js/usage.js"></script>
+  <script src="/static/js/reports.js"></script>
   <script src="/static/js/replication.js"></script>
   <script src="/static/js/replication-create.js"></script>
   <script src="/static/js/replication-plan.js"></script>

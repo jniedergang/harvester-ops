@@ -1853,8 +1853,8 @@ of an ISO), never on a file name, and only for a target of v1.9.1 or later:
 
 For every target, `console-ingress-expose-present` (warning) says the
 console's `ingress-expose` stand-in for CAPHV v0.10.1 exists: Harvester
-deletes it when its controller restarts under Traefik, repair it after the
-upgrade (Troubleshooting).
+deletes it when its controller restarts under Traefik; since 2.11.0 the
+console puts it back by itself after the upgrade (Troubleshooting).
 
 **Shut down VMs whose migration fails** (`shutdownVMOnMigrationFailure` of
 `upgrade-config`, new in Harvester 1.9.1 and not offered by its interface):
@@ -2331,7 +2331,13 @@ Clusters, Services, Registries, Artefacts, History, Installation
   Service carrying the VIP (Harvester v1.9 removed it and CAPHV still reads
   it), a patch that keeps the Cluster API core reading the HarvesterMachine
   status the way CAPHV writes it, and generated templates moved to
-  `v1beta1`. They go away once CAPHV ships the fixes.
+  `v1beta1`. They go away once CAPHV ships the fixes. Harvester deletes the
+  `ingress-expose` stand-in each time its controller starts under Traefik:
+  since 2.11.0 the console recreates it by itself, traced in Activity
+  (`capi-shim-auto-repair:<cluster>`), as soon as the CAPHV provider is
+  installed (even before the first Cluster API cluster) and no Harvester
+  upgrade runs, and removes it once CAPHV v1.10.0 is installed
+  (kill-switch `capi.auto_repair_shim: false` in `config.yaml`).
 - **Leftovers of an earlier install** next to Turtles (a second Cluster API
   core, webhooks with expired certificates) are detected; an administrator
   can remove them from the Installation tab. Nothing that Turtles owns is
@@ -4968,6 +4974,29 @@ removal without losing the Secrets.
 
 Details, limits and what was not verified: [secrets.md](secrets.md#per-person-tokens-2100).
 
+## 13. Reports: VM audits (console + CLI, 2.11.0)
+
+A read-only audit of the VMs of one or several clusters by
+harvester-reports 0.2.0 (embedded, pinned wheel), kept as one combined
+report: one part and counters per cluster, totals, and what could not be
+read shown per cluster. 18 rules (emulated hardware, Windows settings,
+domain controllers, guest agent, drivers, placement, network, migration,
+node overcommit; the three Prometheus rules are not evaluable in 2.11.0).
+
+| Function | Console | CLI |
+|---|---|---|
+| Check before launch: reachable, rights per kind, rules not evaluable | Reports > New report (no action) | `harvester-audit check` |
+| Audit of 1 to 20 clusters with the rights of the person, tracked action, cancel from the dock | Reports > New report > Run | `harvester-audit run --cluster ... [--kubeconfig ...]` |
+| Audit of a Harvester support bundle, offline | - | `harvester-audit run --bundle FILE --cluster-name NAME` |
+| Read a report (isolated frame, no script), counters per cluster | Reports > report | `harvester-audit export` |
+| Download HTML, JSON, VMs and findings CSV (column `cluster`) | report page | `export --file ...`, `run --out DIR` |
+| List, filter by set of clusters | Reports | `harvester-audit list [--scope]` |
+| Delete (administrators, tracked action) | report page | `harvester-audit delete` |
+| Retention (20 per set of clusters and author, 200 in total), limits, thresholds | `<state>/reports-settings.json`, `<state>/reports-config.yaml` (no restart) | same files |
+
+A report is visible to its author and to administrators only. Details,
+rights, error codes and settings: [reports.md](reports.md).
+
 ## What needs what
 
 | You want… | You need |
@@ -4980,6 +5009,7 @@ Details, limits and what was not verified: [secrets.md](secrets.md#per-person-to
 | Fully offline operation | The tarball: bundled wheels + OCI image |
 | KVM hosts and their VMs | Web console or `bin/harvester-kvm.py`, and SSH access by key to an account in the `libvirt` group of each host |
 | Standby copies of VMs on a second cluster | `bin/harvester-replication.py` (or the console routes), two Harvester clusters sharing one backup target |
+| A read-only audit of the VMs of several clusters | Web console or `harvester-audit` (the embedded harvester-reports wheel), read access to the clusters |
 | Secrets out of the state directory | Mode A: an OpenBao or Vault server; mode B1: the OpenBao bundle built with an Application Collection service account (Rancher Prime) |
 
 See [architecture.md](architecture.md) for how the surfaces sit on top of

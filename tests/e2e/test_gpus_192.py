@@ -99,9 +99,11 @@ def rows(pane):
 def test_gpu_lives_in_shared_resources_after_containers(ui):
     page, pane, state = ui
     # 2.0.0 : le groupe « Ressources partagées » du menu des hôtes vient
-    # après les racines de flotte (Migrations) et garde GPU, Réservations, Usage
+    # après les racines de flotte (Migrations, puis Rapports depuis la 2.11.0,
+    # point 358) et garde GPU, Réservations, Usage
     roots = page.locator("#host-nav [data-hnav-root]").evaluate_all("els => els.map(e => e.dataset.hnavRoot)")
-    assert roots[roots.index("migrations") + 1] == "gpus"
+    i = roots.index("migrations")
+    assert roots[i + 1:i + 3] == ["reports", "gpus"]
     group = page.locator("#hnav-shared")
     expect(page.locator("#hnav-shared").locator("xpath=preceding-sibling::div[1]")).to_have_text("Shared resources")
     assert group.locator("[data-hnav-root]").evaluate_all("els => els.map(e => e.dataset.hnavRoot)") == ["gpus", "bookings", "usage"]

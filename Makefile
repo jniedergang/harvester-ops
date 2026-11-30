@@ -1,7 +1,7 @@
 VERSION := $(shell cat VERSION)
 RUNTIME := $(shell command -v podman || command -v docker)
 
-.PHONY: help lint test test-api test-e2e test-live test-smoke image package install clean site
+.PHONY: help lint test test-api test-e2e test-live test-smoke image package install clean site vendor-reports
 
 help:
 	@echo "harvester-ops $(VERSION)"
@@ -14,6 +14,7 @@ help:
 	@echo "  test-smoke  Run the minimal bash smoke test"
 	@echo "  image       Build the container image"
 	@echo "  package     Build the airgap tarball under dist/"
+	@echo "  vendor-reports  Fetch the pinned harvester-reports wheel into web/vendor/ (checksum verified)"
 	@echo "  install     Run ./install.sh (requires root)"
 	@echo "  site        Build the presentation site and its live demo under dist/site"
 	@echo "  clean       Remove dist/, web/vendor/, .pytest_cache, __pycache__"
@@ -50,6 +51,11 @@ image:
 
 package:
 	./package.sh
+
+# 2.11.0 : la roue harvester-reports épinglée (scripts/embedded-providers.env),
+# vérifiée par sa somme ; HARVESTER_REPORTS_WHEEL=<fichier> prend une roue locale
+vendor-reports:
+	@bash -c 'set -euo pipefail; source scripts/embedded-providers.env; scripts/fetch-harvester-reports.sh "$$HARVESTER_REPORTS_VERSION" "$$HARVESTER_REPORTS_SHA256" web/vendor'
 
 install:
 	sudo ./install.sh

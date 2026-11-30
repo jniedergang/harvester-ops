@@ -396,6 +396,7 @@ finir, avec le rôle du geste qu'elle finit (admin pour une bascule).
 | `actions.db` (SQLite WAL) | chaque `ActionRun`, ses événements et son résultat, `undo` (2.0.0, colonne additive) | la console |
 | `folders.db` (SQLite WAL, 0600 avec ses `-wal` et `-shm`) | `favorites`, `folders`, `memberships` (cache), `moves` (journal) | la console (favoris, réalignement du cache pendant une lecture), `harvester-folders.py` (tout le reste) |
 | `replication.db` (SQLite WAL) | contrats, leurs VMs et volumes, passes, mesures, exécutions, événements | `harvester-replication.py`, son suiveur |
+| `reports/ar-*/` (0700, fichiers 0600) | rapports : `meta.json`, `report.json`, `report.html`, `vms.csv`, `findings.csv` | `harvester-audit.py` |
 | objets | annotation `harvester-ops.io/folder`, métadonnées libvirt, champ `folder` d'une déclaration d'hôte | `harvester-folders.py` |
 
 ## Flux d'événements SSE
@@ -433,9 +434,14 @@ soit une référence `openbao:<class>/<path>#<field>`.
 OpenBao par AppRole, garde le jeton en mémoire et retente les erreurs
 réseau ; `VAULT_*` et `BAO_*` de l'environnement sont ignorées. Les valeurs
 lues sont gardées en cache en mémoire (15 min) ; les copies remises à
-`kubectl`, `ssh` et `tofu` sont des fichiers tmpfs effacés après l'action.
+`kubectl`, `ssh` et `tofu` sont des fichiers tmpfs
+(`$XDG_RUNTIME_DIR/hops-secrets` hors du conteneur, `/tmp/hops-secrets`
+dedans). Une copie propre à une action est effacée à sa fin ; une copie de
+kubeconfig partagée est servie au plus la durée du cache, puis effacée dès
+qu'aucune action ne la tient ; toutes sont effacées à l'arrêt de la console.
 Un outil lancé par la console ne se connecte jamais : il reçoit les copies
-de travail. L'agent de l'hôte `bin/harvester-secrets-agent.py` (root, un à
+de travail par un fichier de correspondance `{référence: chemin}` nommé par
+`HARVESTER_OPS_SECRET_FILES`. L'agent de l'hôte `bin/harvester-secrets-agent.py` (root, un à
 la fois, liste fermée d'opérations) dépose le `secret_id`, pose et met à
 jour B1, fait tourner les clés et restaure les instantanés ; la console le
 sollicite par `<state>/secrets-agent/request.json`. Détails :
@@ -462,6 +468,35 @@ l'administrateur de votre OpenBao en mode A d'après les commandes de
 l'assistant. En B1, un second écouteur TLS avec sa propre CA sert ESO sur
 une adresse de l'hôte. Détails :
 [secrets.md](secrets.md#jetons-personnels-2100).
+
+## Rapports et harvester-reports embarqué (2.11.0)
+
+- `bin/lib/audit_reports.py` est le seul module qui importe
+  `harvester_reports`. Il parle l'API 0.2.0 (`audit`, `from_dict`, `merge`,
+  `render_html`, `render_csv`, `render_json`), construit la partie d'un
+  cluster qui n'a pas pu être lu avec les codes de la console, et traduit
+  les erreurs typées de la bibliothèque. Il trouve la bibliothèque installée
+  (image), en roue embarquée dans `web/vendor/` (dépôt ou
+  `/opt/harvester-ops/web`), ou pas du tout.
+- `bin/harvester-audit.py` mène l'audit (`check`, `run`, `list`,
+  `export`, `delete`) avec le même contrat `STEP_EVENT` que les autres
+  outils. La console ne parle jamais à la bibliothèque : elle résout le
+  kubeconfig de la personne pour chaque cluster dans la requête, puis lance
+  l'outil en action suivie `report-run:<id>`. kubectl reçoit `--kubeconfig`
+  et un `HOME` privé, jamais `KUBECONFIG`.
+- `bin/lib/reports_store.py` range chaque rapport de façon atomique dans
+  `<état>/reports/ar-<12 hex>/` (quatre fichiers rendus et `meta.json`,
+  jamais rendus de nouveau), applique la rétention par ensemble de clusters
+  et par auteur, et la règle de visibilité (auteur et administrateurs).
+- La page d'un rapport sert le HTML par `/api/reports/<id>/view` avec ses
+  propres en-têtes (`sandbox` sans `allow-scripts`, `default-src 'none'`,
+  `frame-ancestors 'self'`) ; la CSP globale de la console ne change pas
+  ailleurs.
+- La roue est épinglée par sa somme SHA-256
+  (`scripts/embedded-providers.env`, `web/requirements-embedded.txt`),
+  téléchargée et vérifiée par `scripts/fetch-harvester-reports.sh` pendant
+  `package.sh`, et installée dans l'image par `pip --no-index
+  --require-hashes`. Rien n'est téléchargé à l'exécution.
 
 ## Modèle de confiance
 

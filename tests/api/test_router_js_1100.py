@@ -152,6 +152,10 @@ DR_ACTIVITY = [
     ({"tab": "activity", "activityAction": "a1b2c3d4e5f6"}, "#activity/action/a1b2c3d4e5f6", "activityAction",
      "a1b2c3d4e5f6"),
     ({"tab": "activity", "activityAction": None}, "#activity", "activityAction", None),
+    # 2.11.0 : un rapport ouvert, et la fenêtre de lancement
+    ({"tab": "reports", "reportId": "ar-0123456789ab"}, "#reports/ar-0123456789ab", "reportId", "ar-0123456789ab"),
+    ({"tab": "reports", "reportId": None}, "#reports", "reportId", None),
+    ({"tab": "reports", "reportNew": True}, "#reports/new", "reportNew", True),
 ]
 
 

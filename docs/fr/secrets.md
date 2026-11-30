@@ -160,8 +160,17 @@ réécrit la valeur là où elle était et retire la copie d'OpenBao.
 
 Les valeurs lues dans OpenBao sont gardées en mémoire 15 minutes (de 1 à
 120). Jamais sur disque : les copies de travail remises à `kubectl`, `ssh`
-ou `tofu` sont des fichiers 0600 sur tmpfs (`/tmp/hops-secrets` dans le
-conteneur), effacés après l'action.
+ou `tofu` sont des fichiers 0600 sur tmpfs, dans
+`$XDG_RUNTIME_DIR/hops-secrets` quand la console tourne hors du conteneur et
+`/tmp/hops-secrets` dedans (le conteneur monte `/tmp` en tmpfs). Une copie
+propre à une action est effacée à la fin de cette action. Une copie de
+kubeconfig est partagée entre lecteurs et servie au plus la durée du cache ;
+une fois retirée (durée du cache écoulée, ou cache vidé), elle est effacée
+dès qu'aucune action ni requête ne la tient plus (au plus tard 12 heures
+après). Toutes les copies sont effacées à l'arrêt de la console. Un outil
+lancé par la console reçoit les chemins de ses copies par un fichier de
+correspondance `{référence: chemin}` nommé par `HARVESTER_OPS_SECRET_FILES`,
+effacé quand l'outil a fini.
 
 | Ce qui arrive | Ce que vous voyez |
 |---|---|

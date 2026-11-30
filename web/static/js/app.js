@@ -32,6 +32,7 @@ const App = (() => {
   // 2.0.0 (tâche 16) : contrat DR ouvert par l'adresse (#dr/<id>) et action
   // d'Activité demandée par l'adresse (#activity/action/<id>, lien du journal)
   let navDrPlan = null;
+  let navReport = null;     // 2.11.0 : { id, isNew } de #reports/...
   let navActivityAction = null;
   let pendingActionOpen = null;
   const KVM_SCREENS = ['kvmhosts', 'kvmvms', 'kvmstorage', 'kvmnetworks', 'kvmparams', 'kvmdr'];
@@ -80,6 +81,9 @@ const App = (() => {
     // v1.95.0 : Shared resources > Usage
     if (name === 'usage') { if (window.Usage) Usage.start($('#usage-host')); }
     else if (window.Usage) Usage.stop();
+    // 2.11.0 : Rapports (audits harvester-reports), démarrée/arrêtée avec l'onglet
+    if (name === 'reports') { if (window.Reports) Reports.start($('#reports-host'), navReport || {}); }
+    else if (window.Reports) Reports.stop();
     // Disaster Recovery : contrats (tous les clusters) et sous-onglet d'un cluster
     if (name === 'drplans') {
       if (window.Replication) Replication.start($('#rp-plans-host'), 'all');
@@ -330,6 +334,8 @@ const App = (() => {
     if (active === 'clusterdr' && window.Replication) jobs.push(Replication.start($('#rp-cluster-host'), 'cluster', currentCluster));
     // les contrats et les liens ne dépendent pas du cluster choisi ; relus comme Activity
     if (active === 'drplans' && window.Replication) jobs.push(Replication.load());
+    // 2.11.0 : les rapports ne dépendent pas du cluster choisi ; relus comme les contrats
+    if (active === 'reports' && window.Reports) jobs.push(Reports.load());
     if (active === 'drlinks' && window.Replication) jobs.push(Replication.loadLinks());
     if (window.Replication) Replication.paintBadges();
     // KVM ne dépend pas du cluster choisi ; relu comme Activity
@@ -2253,6 +2259,7 @@ const App = (() => {
     navVms = t.vms || null;
     navFolder = t.folderId || null;
     navDrPlan = t.drPlan || null;
+    navReport = t.tab === 'reports' ? { id: t.reportId || null, isNew: !!t.reportNew } : null;
     navActivityAction = t.activityAction || null;
     // #activity/action/<id> : l'Activité filtrée sur cette action, son détail ouvert
     // (filtre passager : jamais enregistré, les filtres gardés reviennent après)
@@ -2342,6 +2349,8 @@ const App = (() => {
         && !activityFilters.cluster && !activityFilters.status && !activityFilters.action ? navActivityAction : null,
       // et le contrat tant que sa fenêtre est ouverte
       drPlan: tab === 'drplans' && navDrPlan && window.ReplicationPlan && ReplicationPlan.isOpen(navDrPlan) ? navDrPlan : null,
+      reportId: tab === 'reports' && window.Reports ? Reports.current() : null,
+      reportNew: tab === 'reports' && window.Reports ? Reports.isNewOpen() : false,
       activityIsCluster: tab === 'activity' && listClusters().includes(activityFilters.cluster),
     };
   }

@@ -29,7 +29,7 @@
     const t = (tab, extra) => Object.assign({ tab, cluster: null, pane: null, overview: null, automation: null,
                                               kvm: null, kvmTab: null, hostsKind: null, activityHost: null,
                                               vms: null, folderId: null, drPlan: null, activityAction: null,
-                                              autoTab: null }, extra || {});
+                                              autoTab: null, reportId: null, reportNew: false }, extra || {});
     switch (route.name) {
       case 'host': {
         if (route.kind === 'kvm') {
@@ -84,6 +84,8 @@
       // 2.0.0 (tâche 16) : #dr/<id> = la liste des contrats, la fenêtre du contrat ouverte dessus
       case 'dr': return route.tab === 'links' ? t('drlinks') : t('drplans', { drPlan: route.id || null });
       case 'migrations': return t('forkliftglobal');
+      // 2.11.0 : Rapports (liste, un rapport, fenêtre de lancement)
+      case 'reports': return t('reports', { reportId: route.id || null, reportNew: route.tab === 'new' });
       case 'gpus': case 'bookings': case 'usage': return t(route.name);
       // Onglet d'un sous-onglet d'Automatisation (2.1.0 Bare-metal, 2.2.0
       // Cluster API et Terraform) ; sans onglet, le premier de sa liste
@@ -143,6 +145,9 @@
         if (s.activityHost && s.activityIsCluster) return Rt.format({ name: 'activity', kind: 'harvester', host: s.activityHost });
         return '#activity';
       case 'forkliftglobal': return '#migrations';
+      case 'reports':
+        if (s.reportNew) return '#reports/new';
+        return s.reportId ? Rt.format({ name: 'reports', id: s.reportId }) : '#reports';
       case 'hosts':
         if (s.folderId) return Rt.format({ name: 'hosts', id: s.folderId });
         return '#hosts' + (s.hostsKind === 'harvester' || s.hostsKind === 'kvm' ? '/' + s.hostsKind : '');

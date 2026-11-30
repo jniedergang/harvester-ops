@@ -147,6 +147,14 @@ install_scripts() {
         [ -f "$lib" ] || continue
         install -m 0644 "$lib" "$PREFIX/lib/"
     done
+    # 2.11.0 : harvester-audit (bin/lib/audit_reports.py) cherche la roue
+    # harvester-reports et le repli 0.1.0 sous $INSTALL_DIR/web/vendor, la
+    # racine de la console, comme dans l'image
+    for rep in "$SCRIPT_DIR"/web/vendor/harvester_reports-*.whl "$SCRIPT_DIR"/web/vendor/harvester-reports.pyz; do
+        [ -f "$rep" ] || continue
+        install -d -m 0755 "$INSTALL_DIR/web/vendor"
+        install -m 0644 "$rep" "$INSTALL_DIR/web/vendor/"
+    done
     ln -sf "$PREFIX/harvester-shutdown.sh" "$PREFIX/harvester-shutdown"
     ln -sf "$PREFIX/harvester-startup.sh"  "$PREFIX/harvester-startup"
     ln -sf "$PREFIX/harvester-status.sh"   "$PREFIX/harvester-status"
@@ -166,7 +174,8 @@ install_scripts() {
     ln -sf "$PREFIX/harvester-artefacts.py" "$PREFIX/harvester-artefacts"
     ln -sf "$PREFIX/harvester-registry.py" "$PREFIX/harvester-registry"
     ln -sf "$PREFIX/harvester-secrets.py" "$PREFIX/harvester-secrets"
-    ok "Scripts installed: harvester-{shutdown,startup,status,vm-transfer,forklift,capi,network,resources,baremetal,containers,kvm,gpus,bookings,replication,folders,plans,artefacts,registry,secrets}"
+    ln -sf "$PREFIX/harvester-audit.py" "$PREFIX/harvester-audit"
+    ok "Scripts installed: harvester-{shutdown,startup,status,vm-transfer,forklift,capi,network,resources,baremetal,containers,kvm,gpus,bookings,replication,folders,plans,artefacts,registry,secrets,audit}"
 }
 
 # -----------------------------------------------------------------------------

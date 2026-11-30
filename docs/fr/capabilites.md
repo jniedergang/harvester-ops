@@ -2041,8 +2041,8 @@ ou plus :
 
 Pour toute cible, `console-ingress-expose-present` (avertissement) dit que
 le remplaçant `ingress-expose` de la console pour CAPHV v0.10.1 existe :
-Harvester le supprime au redémarrage de son contrôleur sous Traefik, le
-réparer après la mise à jour (Dépannage).
+Harvester le supprime au redémarrage de son contrôleur sous Traefik ;
+depuis la 2.11.0, la console le remet seule après la mise à jour (Dépannage).
 
 **Arrêter les VMs dont la migration échoue** (`shutdownVMOnMigrationFailure`
 de `upgrade-config`, nouveau en Harvester 1.9.1 et absent de son
@@ -2558,6 +2558,12 @@ Voir « Paquets d'artefacts et registres (2.6.0) » plus bas.
   l'état des HarvesterMachine tel que CAPHV l'écrit, et des gabarits
   générés passés en `v1beta1`. Ils disparaîtront quand CAPHV livrera les
   corrections.
+  Harvester supprime le remplaçant `ingress-expose` à chaque démarrage de
+  son contrôleur sous Traefik : depuis la 2.11.0, la console le recrée
+  seule, tracé dans l'Activité (`capi-shim-auto-repair:<cluster>`),
+  dès que le fournisseur CAPHV est installé (même avant le premier cluster
+  Cluster API) et hors mise à jour de Harvester, et le retire une fois CAPHV v1.10.0 installé (interrupteur
+  `capi.auto_repair_shim: false` dans `config.yaml`).
 - **Les restes d'une installation antérieure** à côté de Turtles (un second
   cœur Cluster API, des webhooks aux certificats expirés) sont repérés ; un
   administrateur peut les retirer depuis l'onglet Installation. Rien de ce
@@ -5404,6 +5410,30 @@ des Secrets.
 Détails, limites et ce qui n'a pas été vérifié :
 [secrets.md](secrets.md#jetons-personnels-2100).
 
+## 13. Rapports : audits des VMs (console + CLI, 2.11.0)
+
+Un audit en lecture seule des VMs d'un ou de plusieurs clusters par
+harvester-reports 0.2.0 (roue embarquée et épinglée), gardé en un seul
+rapport combiné : une partie et des compteurs par cluster, des totaux, et ce
+qui n'a pas pu être lu montré par cluster. 18 règles (matériel émulé,
+réglages Windows, contrôleurs de domaine, agent invité, pilotes, placement,
+réseau, migration, surcharge des nœuds ; les trois règles Prometheus ne sont
+pas évaluables en 2.11.0).
+
+| Fonction | Console | CLI |
+|---|---|---|
+| Vérification avant lancement : joignable, droits par sorte, règles non évaluables | Rapports > Nouveau rapport (aucune action) | `harvester-audit check` |
+| Audit de 1 à 20 clusters avec les droits de la personne, action suivie, annulation depuis le dock | Rapports > Nouveau rapport > Lancer | `harvester-audit run --cluster ... [--kubeconfig ...]` |
+| Audit d'un paquet de support Harvester, hors ligne | - | `harvester-audit run --bundle FICHIER --cluster-name NOM` |
+| Lire un rapport (cadre isolé sans script), compteurs par cluster | Rapports > rapport | `harvester-audit export` |
+| Télécharger HTML, JSON, CSV des VMs et des constats (colonne `cluster`) | page du rapport | `export --file ...`, `run --out DIR` |
+| Lister, filtrer par ensemble de clusters | Rapports | `harvester-audit list [--scope]` |
+| Supprimer (administrateurs, action suivie) | page du rapport | `harvester-audit delete` |
+| Rétention (20 par ensemble de clusters et par auteur, 200 au total), limites, seuils | `<état>/reports-settings.json`, `<état>/reports-config.yaml` (sans redémarrage) | mêmes fichiers |
+
+Un rapport n'est visible que par son auteur et les administrateurs. Détails,
+droits, codes d'erreur et réglages : [rapports.md](rapports.md).
+
 ## Ce qui nécessite quoi
 
 | Vous voulez… | Il vous faut |
@@ -5416,6 +5446,7 @@ Détails, limites et ce qui n'a pas été vérifié :
 | Un fonctionnement 100 % hors-ligne | Le tarball : wheels bundlés + image OCI |
 | Des hôtes KVM et leurs VMs | La console web ou `bin/harvester-kvm.py`, et un accès SSH par clé à un compte du groupe `libvirt` de chaque hôte |
 | Des copies de secours de VMs sur un second cluster | `bin/harvester-replication.py` (ou les routes de la console), deux clusters Harvester qui partagent une cible de sauvegarde |
+| Un audit en lecture seule des VMs de plusieurs clusters | La console web ou `harvester-audit` (roue harvester-reports embarquée), un accès en lecture aux clusters |
 | Des secrets hors du répertoire d'état | Mode A : un serveur OpenBao ou Vault ; mode B1 : le paquet OpenBao construit avec un compte de service de l'Application Collection (Rancher Prime) |
 
 Voir [architecture.md](architecture.md) pour la façon dont les surfaces se

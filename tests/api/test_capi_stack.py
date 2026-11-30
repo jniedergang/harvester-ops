@@ -13,6 +13,7 @@ Ce que ces tests tiennent, tel que vu sur harv1 le 25/09/2026 :
 """
 
 import json
+import uuid
 import sys
 from pathlib import Path
 
@@ -35,6 +36,7 @@ class FakeKube:
         self.objs = {}
         self.turtles = turtles
         self.applied, self.deleted, self.created = [], [], []
+        self.deleted_uids = []
         self.put("settings.harvesterhci.io", None, "server-version", {"value": "v1.9.0"})
         if turtles:
             self.put(cs.K_CAPIPROVIDER, "cattle-capi-system", "cluster-api", {
@@ -53,6 +55,7 @@ class FakeKube:
         body = json.loads(json.dumps(body))
         md = body.setdefault("metadata", {})
         md["name"] = name
+        md["uid"] = uuid.uuid4().hex                # nouvel objet, nouvel uid
         if ns:
             md["namespace"] = ns
         self.objs[(kind, ns, name)] = body
@@ -108,8 +111,15 @@ class FakeKube:
             else:
                 labels[k] = v
 
-    def delete(self, kind, ns, name, cascade=None):
+    def delete(self, kind, ns, name, cascade=None, uid=None):
+        # revue 2.11.0 M-1 : précondition d'uid comme l'API (409 Conflict)
+        cur = self.objs.get((kind, ns, name))
+        if uid is not None and cur is not None and cur["metadata"].get("uid") != uid:
+            raise KubeError(f"Operation cannot be fulfilled on {kind} \"{name}\": Precondition failed: "
+                            f"UID in precondition: {uid}, UID in object meta: {cur['metadata']['uid']} (Conflict)")
         self.deleted.append((kind, ns, name))
+        if uid is not None:
+            self.deleted_uids.append(uid)
         self.objs.pop((kind, ns, name), None)
 
 

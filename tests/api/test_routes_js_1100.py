@@ -74,6 +74,8 @@ def address_table():
         f"#kvm/{h}", f"#kvm/{h}/vms",
         "#dr", "#dr/rp-0123456789ab", "#dr/links",
         "#migrations", "#gpus", "#bookings", "#usage",
+        # 2.11.0 : Rapports
+        "#reports", "#reports/new", "#reports/ar-0123456789ab",
         "#automation/capi", "#automation/terraform", "#automation/pxe",
         # 2.1.0 : onglets de Bare-metal
         "#automation/pxe/machines", "#automation/pxe/profiles", "#automation/pxe/plans", "#automation/pxe/images", "#automation/pxe/history",
@@ -146,6 +148,11 @@ EXPECTED = [
     ("#activity/host/kvm/kvm-paris.01",
      {"name": "activity", "kind": "kvm", "host": "kvm-paris.01", "sub": None, "tab": None,
       "pane": None, "id": None}),
+    ("#reports/ar-0123456789ab",
+     {"name": "reports", "kind": None, "host": None, "sub": None, "tab": None, "pane": None,
+      "id": "ar-0123456789ab"}),
+    ("#reports/new",
+     {"name": "reports", "kind": None, "host": None, "sub": None, "tab": "new", "pane": None, "id": None}),
     ("#activity/action/a1b2c3d4e5f6",
      {"name": "activity", "kind": None, "host": None, "sub": None, "tab": None, "pane": None,
       "id": "a1b2c3d4e5f6"}),
@@ -164,6 +171,9 @@ def test_route_content(address, route):
 
 # Un chemin d'erreur par ligne : chacun rend `unknown` et garde l'adresse brute.
 ERRORS = [
+    ("#reports/ar-XYZ", "identifiant de rapport invalide"),
+    ("#reports/ar-0123456789abc", "identifiant de rapport trop long"),
+    ("#reports/ar-0123456789ab/view", "segment de trop après un rapport"),
     ("#xen/a", "famille inconnue"),
     ("#harvester/a/params/foo", "onglet inconnu"),
     ("#harvester/a/params/storage/zzz", "pane inconnu"),

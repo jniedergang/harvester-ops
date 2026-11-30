@@ -153,12 +153,15 @@
   }
   const cores = (c) => `${Math.round((Number(c) || 0) * 10) / 10}`;
 
+  // 2.11.0 : `used` vaut null quand rien ne l'a mesuré (metrics-server muet) :
+  // un tiret long (U+2014) et une barre d'utilisé vide, jamais « 0 % »
   function gauge(title, tip, used, reserved, total, fmt, extra) {
     const pct = (x) => (total ? Math.min(100, Math.round((x / total) * 100)) : 0);
+    const measured = used != null;
     return `<div class="usage-gauge tip" data-tip="${esc(tip)}">
-      <div class="usage-head"><strong>${esc(title)}</strong><span>${esc(pct(used))} %</span></div>
+      <div class="usage-head"><strong>${esc(title)}</strong><span>${measured ? `${esc(pct(used))} %` : '\u2013'}</span></div>
       <div class="usage-bar"><span class="usage-reserved" style="width:${pct(reserved)}%"></span><span class="usage-used" style="width:${pct(used)}%"></span></div>
-      <div class="usage-legend"><span>${esc(tr('ev.used'))} ${esc(fmt(used))}</span>${reserved != null ? `<span>${esc(tr('ev.reserved'))} ${esc(fmt(reserved))}</span>` : ''}<span>${esc(tr('ev.total'))} ${esc(fmt(total))}</span></div>
+      <div class="usage-legend"><span>${esc(tr('ev.used'))} ${measured ? esc(fmt(used)) : '\u2013'}</span>${reserved != null ? `<span>${esc(tr('ev.reserved'))} ${esc(fmt(reserved))}</span>` : ''}<span>${esc(tr('ev.total'))} ${esc(fmt(total))}</span></div>
       ${extra ? `<div class="usage-legend res-dim">${extra}</div>` : ''}</div>`;
   }
 
@@ -172,9 +175,10 @@
       box.hidden = false;
       const s = d.storage;
       box.querySelector('[data-usage="body"]').innerHTML =
-        gauge(tr('ev.cpu'), tr('ev.tip.cpu'), d.cpu.used, d.cpu.reserved, d.cpu.total, cores,
+        gauge(tr('ev.cpu'), tr('ev.tip.cpu'), d.cpu.live ? d.cpu.used : null, d.cpu.reserved, d.cpu.total, cores,
           d.cpu.live ? '' : esc(tr('ev.noMetrics')))
-        + gauge(tr('ev.memory'), tr('ev.tip.memory'), d.memory.used, d.memory.reserved, d.memory.total, bytes,
+        + gauge(tr('ev.memory'), tr('ev.tip.memory'), d.memory.live ? d.memory.used : null, d.memory.reserved,
+          d.memory.total, bytes,
           d.memory.live ? '' : esc(tr('ev.noMetrics')))
         + gauge(tr('ev.storage'), tr('ev.tip.storage'), s.used, null, s.total, bytes,
           esc(tr('ev.storageSched', { sched: bytes(s.scheduled), alloc: bytes(s.allocatable), op: s.over_provisioning })));

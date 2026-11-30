@@ -223,7 +223,10 @@ def test_every_mutating_route_is_covered_by_the_gate():
     # lecteur compris (l'ancien mot de passe est exigé).
     for_everyone = {"POST /api/me/password",
                     # 2.0.0 : ses propres favoris, une préférence personnelle (décision 5)
-                    "PUT /api/me/favorites/<kind>/<host>", "DELETE /api/me/favorites/<kind>/<host>"}
+                    "PUT /api/me/favorites/<kind>/<host>", "DELETE /api/me/favorites/<kind>/<host>",
+                    # 2.11.0 (décision 348) : un audit lit les clusters avec les droits de
+                    # la personne et n'écrit rien sur eux ; limites de débit et de concurrence
+                    "POST /api/reports", "POST /api/reports/check"}
     uncovered = []
     for rule in wapp.app.url_map.iter_rules():
         path = str(rule)

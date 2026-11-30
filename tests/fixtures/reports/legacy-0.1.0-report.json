@@ -1,0 +1,383 @@
+{
+  "meta": {
+    "cluster": "harv1",
+    "source": "bundle",
+    "version": "0.1.0",
+    "generated": "2026-11-30T11:51:38Z"
+  },
+  "cluster": {
+    "nodes": [
+      {
+        "name": "node-a",
+        "cpu": 16.0,
+        "memory_gib": 64.0
+      },
+      {
+        "name": "node-b",
+        "cpu": 16.0,
+        "memory_gib": 64.0
+      }
+    ],
+    "nads": [
+      {
+        "namespace": "demo",
+        "name": "vlan10",
+        "type": "bridge",
+        "disable_container_interface": null
+      }
+    ],
+    "migration_bandwidth": "0",
+    "overcommit": {
+      "cpu": 1600,
+      "memory": 100,
+      "storage": 200
+    },
+    "version": "v1.8.2",
+    "errors": [],
+    "vmi_read": true
+  },
+  "vms": [
+    {
+      "namespace": "demo",
+      "name": "linux-app",
+      "os_family": "linux",
+      "os_name": "SUSE Linux Enterprise Server 15 SP7",
+      "running": true,
+      "node": "node-a",
+      "vcpu": 16,
+      "sockets": 1,
+      "cores": 16,
+      "threads": 1,
+      "memory_gib": 64.0,
+      "cpu_model": "",
+      "dedicated_cpu": false,
+      "numa": false,
+      "io_threads_policy": "",
+      "hyperv": [],
+      "timers": {},
+      "nics": [
+        {
+          "name": "nic0",
+          "model": "virtio",
+          "network": "demo/vlan10",
+          "mac": ""
+        }
+      ],
+      "multiqueue": true,
+      "disks": [
+        {
+          "name": "rootdisk",
+          "kind": "disk",
+          "bus": "virtio"
+        }
+      ],
+      "cpu_limit": 16.0,
+      "cpu_request": null,
+      "qos_class": "Burstable",
+      "machine_type": "",
+      "firmware": "bios",
+      "eviction_strategy": "",
+      "agent_connected": true,
+      "drivers": [],
+      "vmware_origin": false,
+      "is_dc": false,
+      "dc_candidate": false,
+      "anti_affinity": false,
+      "metrics": {}
+    },
+    {
+      "namespace": "demo",
+      "name": "win-dc01",
+      "os_family": "windows",
+      "os_name": "Windows Server 2022 Standard",
+      "running": true,
+      "node": "node-a",
+      "vcpu": 2,
+      "sockets": 1,
+      "cores": 2,
+      "threads": 1,
+      "memory_gib": 4.0,
+      "cpu_model": "",
+      "dedicated_cpu": false,
+      "numa": false,
+      "io_threads_policy": "",
+      "hyperv": [],
+      "timers": {},
+      "nics": [
+        {
+          "name": "nic0",
+          "model": "virtio",
+          "network": "demo/vlan10",
+          "mac": "52:54:00:00:00:01"
+        }
+      ],
+      "multiqueue": false,
+      "disks": [
+        {
+          "name": "rootdisk",
+          "kind": "disk",
+          "bus": "virtio"
+        }
+      ],
+      "cpu_limit": 2.0,
+      "cpu_request": 0.125,
+      "qos_class": "Burstable",
+      "machine_type": "",
+      "firmware": "bios",
+      "eviction_strategy": "",
+      "agent_connected": true,
+      "drivers": [],
+      "vmware_origin": false,
+      "is_dc": true,
+      "dc_candidate": true,
+      "anti_affinity": false,
+      "metrics": {}
+    },
+    {
+      "namespace": "demo",
+      "name": "win-legacy",
+      "os_family": "windows",
+      "os_name": "",
+      "running": true,
+      "node": "node-b",
+      "vcpu": 4,
+      "sockets": 1,
+      "cores": 4,
+      "threads": 1,
+      "memory_gib": 16.0,
+      "cpu_model": "",
+      "dedicated_cpu": false,
+      "numa": false,
+      "io_threads_policy": "",
+      "hyperv": [
+        "ipi",
+        "relaxed",
+        "reset",
+        "runtime",
+        "spinlocks",
+        "synic",
+        "synictimer",
+        "vapic",
+        "vpindex"
+      ],
+      "timers": {
+        "hpet": {
+          "present": false
+        },
+        "hyperv": {},
+        "pit": {
+          "tickPolicy": "delay"
+        },
+        "rtc": {
+          "tickPolicy": "catchup"
+        }
+      },
+      "nics": [
+        {
+          "name": "nic0",
+          "model": "e1000",
+          "network": "demo/vlan10",
+          "mac": "00:50:56:00:00:02"
+        }
+      ],
+      "multiqueue": false,
+      "disks": [
+        {
+          "name": "rootdisk",
+          "kind": "disk",
+          "bus": "sata"
+        },
+        {
+          "name": "cd",
+          "kind": "cdrom",
+          "bus": "sata"
+        }
+      ],
+      "cpu_limit": 4.0,
+      "cpu_request": null,
+      "qos_class": "Burstable",
+      "machine_type": "",
+      "firmware": "bios",
+      "eviction_strategy": "",
+      "agent_connected": false,
+      "drivers": [],
+      "vmware_origin": true,
+      "is_dc": false,
+      "dc_candidate": false,
+      "anti_affinity": false,
+      "metrics": {}
+    }
+  ],
+  "findings": [
+    {
+      "rule_id": "HW-EMULATED-NIC",
+      "severity": "critical",
+      "target": "demo/win-legacy",
+      "detail": "nic0=e1000"
+    },
+    {
+      "rule_id": "HW-EMULATED-DISK",
+      "severity": "critical",
+      "target": "demo/win-legacy",
+      "detail": "rootdisk=sata"
+    },
+    {
+      "rule_id": "WIN-HYPERV",
+      "severity": "warning",
+      "target": "demo/win-dc01",
+      "detail": "missing: relaxed, vapic, spinlocks, vpindex, synic, synictimer, ipi, runtime, reset"
+    },
+    {
+      "rule_id": "WIN-TIMERS",
+      "severity": "warning",
+      "target": "demo/win-dc01",
+      "detail": "not as recommended: hpet, hyperv, pit, rtc"
+    },
+    {
+      "rule_id": "CPU-LIMIT-EQ-VCPU",
+      "severity": "info",
+      "target": "demo/linux-app",
+      "detail": "limit 16 = 16 vCPU"
+    },
+    {
+      "rule_id": "CPU-LIMIT-EQ-VCPU",
+      "severity": "info",
+      "target": "demo/win-dc01",
+      "detail": "limit 2 = 2 vCPU"
+    },
+    {
+      "rule_id": "CPU-LIMIT-EQ-VCPU",
+      "severity": "info",
+      "target": "demo/win-legacy",
+      "detail": "limit 4 = 4 vCPU"
+    },
+    {
+      "rule_id": "DC-SIZING",
+      "severity": "warning",
+      "target": "demo/win-dc01",
+      "detail": "2 vCPU / 4 GiB"
+    },
+    {
+      "rule_id": "AGENT-MISSING",
+      "severity": "warning",
+      "target": "demo/win-legacy",
+      "detail": "guest agent not connected"
+    },
+    {
+      "rule_id": "LARGE-VM-PLACEMENT",
+      "severity": "info",
+      "target": "demo/linux-app",
+      "detail": "16 vCPU / 64 GiB without dedicated CPU placement"
+    },
+    {
+      "rule_id": "NAD-CONTAINER-IF",
+      "severity": "warning",
+      "target": "demo/vlan10",
+      "detail": "bridge network without disableContainerInterface"
+    },
+    {
+      "rule_id": "MIGRATION-BANDWIDTH",
+      "severity": "info",
+      "target": "kubevirt",
+      "detail": "bandwidthPerMigration='0': QEMU applies its default cap"
+    },
+    {
+      "rule_id": "NODE-OVERCOMMIT",
+      "severity": "info",
+      "target": "node-a",
+      "detail": "18 vCPU on 16 threads (1.1x), 68 GiB guest memory on 64 GiB (106%)"
+    }
+  ],
+  "counts": {
+    "HW-EMULATED-NIC": {
+      "pass": 2,
+      "finding": 1,
+      "na": 0
+    },
+    "HW-EMULATED-DISK": {
+      "pass": 2,
+      "finding": 1,
+      "na": 0
+    },
+    "WIN-HYPERV": {
+      "pass": 2,
+      "finding": 1,
+      "na": 0
+    },
+    "WIN-TIMERS": {
+      "pass": 2,
+      "finding": 1,
+      "na": 0
+    },
+    "NET-SINGLE-QUEUE": {
+      "pass": 3,
+      "finding": 0,
+      "na": 0
+    },
+    "CPU-LIMIT-EQ-VCPU": {
+      "pass": 0,
+      "finding": 3,
+      "na": 0
+    },
+    "DC-SIZING": {
+      "pass": 2,
+      "finding": 1,
+      "na": 0
+    },
+    "AGENT-MISSING": {
+      "pass": 2,
+      "finding": 1,
+      "na": 0
+    },
+    "LARGE-VM-PLACEMENT": {
+      "pass": 2,
+      "finding": 1,
+      "na": 0
+    },
+    "DC-ANTIAFFINITY": {
+      "pass": 0,
+      "finding": 0,
+      "na": 1
+    },
+    "DRIVER-MIX": {
+      "pass": 0,
+      "finding": 0,
+      "na": 3
+    },
+    "DRIVER-OUTDATED": {
+      "pass": 0,
+      "finding": 0,
+      "na": 3
+    },
+    "NAD-CONTAINER-IF": {
+      "pass": 0,
+      "finding": 1,
+      "na": 0
+    },
+    "MIGRATION-BANDWIDTH": {
+      "pass": 0,
+      "finding": 1,
+      "na": 0
+    },
+    "NODE-OVERCOMMIT": {
+      "pass": 1,
+      "finding": 1,
+      "na": 0
+    },
+    "MET-CPU-THROTTLE": {
+      "pass": 0,
+      "finding": 0,
+      "na": 3
+    },
+    "MET-VCPU-DELAY": {
+      "pass": 0,
+      "finding": 0,
+      "na": 3
+    },
+    "MET-RX-DROPS": {
+      "pass": 0,
+      "finding": 0,
+      "na": 3
+    }
+  }
+}

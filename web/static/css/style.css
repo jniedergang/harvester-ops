@@ -6179,3 +6179,27 @@ pre.eso-yaml { white-space: pre; overflow-x: auto; }
 @media (max-width: 600px) {
   .sx-pt-ranchers .sx-row-actions .btn { width: 100%; justify-content: center; }
 }
+
+/* 2.11.0 : section Rapports (audits harvester-reports) */
+.rpt-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+.rpt-bar .rpt-title { margin: 0; font-size: 16px; flex: 1 1 auto; }
+.rpt-actions, .rpt-scopes { display: flex; flex-wrap: wrap; gap: 6px; }
+.rpt-table td.num, .rpt-table th.num, .rpt-summary td.num, .rpt-summary th.num { text-align: right; }
+.rpt-chip { margin: 1px 2px 1px 0; }
+.rpt-empty { margin: 8px 0; color: var(--text-dim); }
+.rpt-total td { font-weight: 600; border-top: 2px solid var(--border); }
+.rpt-errors { display: grid; gap: 8px; margin-top: 10px; }
+.rpt-errors ul { margin: 4px 0 0; padding-left: 18px; }
+.rpt-meta { margin: 0 0 8px; }
+.rpt-frame { display: block; width: 100%; height: calc(100vh - 220px); min-height: 420px; margin-top: 10px;
+             border: 1px solid var(--border); border-radius: 6px; background: #fff; }
+.rpt-clusters { display: grid; gap: 4px; max-height: 300px; overflow: auto; }
+.rpt-cl-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rpt-ne summary { cursor: pointer; font-size: 12px; }
+.rpt-ne code { display: block; white-space: normal; font-size: 11px; }
+@media (max-width: 700px) {
+  .rpt-bar .rpt-title { flex-basis: 100%; }
+  .rpt-frame { height: 70vh; }
+}
+/* les noms de clusters gardent leur casse (le style des libellés de formulaire les met en capitales) */
+.rpt-clusters label { text-transform: none; letter-spacing: normal; font-size: 13px; font-weight: normal; }

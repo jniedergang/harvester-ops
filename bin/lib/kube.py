@@ -146,15 +146,36 @@ class Kube:
         """Journal d'une pod (les `tail` dernières lignes)."""
         return self.run("logs", name, *self._ns(ns), f"--tail={int(tail)}")
 
-    def delete(self, kind, ns, name, cascade=None, dry_run=False):
+    def delete(self, kind, ns, name, cascade=None, dry_run=False, uid=None):
         """`dry_run` : suppression jugée par le serveur (webhooks compris),
-        rien n'est supprimé (`--dry-run=server`)."""
+        rien n'est supprimé (`--dry-run=server`). `uid` (2.11.0, revue M-1) :
+        suppression seulement si l'objet porte encore cet uid
+        (`preconditions.uid`, 409 Conflict sinon) ; ressources du groupe
+        principal (`services`, `configmaps`...) seulement."""
+        if uid is not None:
+            return self._delete_if_uid(kind, ns, name, uid)
         args = ["delete", kind, name, *self._ns(ns), "--wait=false"]
         if cascade:
             args.append(f"--cascade={cascade}")
         if dry_run:
             args.append("--dry-run=server")
         self.run(*args)
+
+    def _delete_if_uid(self, kind, ns, name, uid):
+        if not re.match(r"^[a-z]+$", kind or "") or not ns:
+            raise ValueError("a uid precondition needs a namespaced core resource")
+        body = {"kind": "DeleteOptions", "apiVersion": "v1", "preconditions": {"uid": uid}}
+        fd, path = tempfile.mkstemp(prefix="hops-delete-", suffix=".json")
+        try:
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w") as f:
+                json.dump(body, f)
+            self.run("delete", "--raw", f"/api/v1/namespaces/{ns}/{kind}/{name}", "-f", path)
+        finally:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
 
     def raw_stream(self, path):
         p = subprocess.Popen(self._base() + ["get", "--raw", path], stdout=subprocess.PIPE,

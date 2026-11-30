@@ -113,6 +113,12 @@ recorded, whether it was made from the console or somewhere else.
   allows, and the hot gestures of the VM menu. Images (upload, download,
   checksum), volumes, pools and networks are managed with guards. No
   agent on the hosts: `virsh` over SSH, also from the command line.
+- **Audit reports across clusters**: a read-only audit of the VMs of one
+  or several clusters (emulated hardware, Windows settings, guest agent,
+  placement, network, node overcommit), read with your own rights and kept
+  as one report with a part per cluster; what could not be read is shown,
+  never counted as compliant. HTML in an isolated frame, JSON and CSV
+  downloads, also from the command line and offline on a support bundle.
 - **Scriptable**: the power sequencing also runs from the command line,
   for pipelines and airgapped sites, and every operation has a dry run.
 
@@ -285,6 +291,7 @@ show; the [changelog](CHANGELOG.md) tells each story.
 [Bare-metal](docs/en/bare-metal.md) ·
 [Artefacts and registries](docs/en/artefacts.md) ·
 [Secret store](docs/en/secrets.md) ·
+[Reports](docs/en/reports.md) ·
 [Sizing](docs/en/sizing.md) ·
 [Troubleshooting](docs/en/troubleshooting.md) ·
 [Changelog](CHANGELOG.md)
@@ -299,11 +306,12 @@ harvester-ops/
 ├── web/                            the console
 │   ├── app.py
 │   ├── templates/, static/         plain JavaScript interface
-│   └── vendor/                     Python wheels, for airgapped sites
+│   └── vendor/                     Python wheels (harvester-reports included), for airgapped sites
 ├── bin/
 │   ├── harvester-shutdown.sh       shutdown engine (8 steps)
 │   ├── harvester-startup.sh        startup engine (5 steps)
 │   ├── harvester-status.sh         cluster state (text or JSON)
+│   ├── harvester-audit.py          VM audit reports (harvester-reports)
 │   └── lib/common.sh               logs, dry run, live step events
 ├── container/Containerfile         FROM registry.suse.com/bci/python:3.11
 ├── images/harvester-ops-ui.tar     OCI image (podman load)
