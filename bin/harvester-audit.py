@@ -2,7 +2,7 @@
 """Audits en lecture seule des VMs d'un ou de plusieurs clusters Harvester
 (harvester-reports), rangés dans le répertoire d'état de la console.
 
-    harvester-audit check  (--cluster NOM [--kubeconfig F])... [--json]
+    harvester-audit check  (--cluster NOM [--kubeconfig F])... [--json] [--deadline S]
     harvester-audit run    (--cluster NOM [--kubeconfig F])... [--no-guest]
                            [--config F] [--label TEXTE] [--out DIR] [--no-store]
                            [--author LOGIN --role R --mode M] [--report-id ar-...] [--id=<action>]
@@ -28,6 +28,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -82,12 +83,33 @@ def _console_kubeconfig(name):
         return None
 
 
-def _endpoint(kc):
+class _Deadline:
+    """Échéance d'une vérification (revue 2.11.0 M-7) : chaque appel reçoit
+    le temps qui reste, borné par son propre délai."""
+
+    def __init__(self, seconds=None):
+        self.end = None if seconds is None else time.monotonic() + seconds
+
+    def left(self, cap):
+        if self.end is None:
+            return cap
+        return max(0.0, min(cap, self.end - time.monotonic()))
+
+    def passed(self):
+        return self.end is not None and time.monotonic() >= self.end
+
+
+_NO_DEADLINE = _Deadline()
+
+
+def _endpoint(kc, deadline=_NO_DEADLINE):
     """(hôte, port) du serveur d'API d'un kubeconfig, ou None."""
+    if deadline.passed():
+        return None
     try:
         out = subprocess.run(["kubectl", "--kubeconfig", kc, "config", "view", "--minify", "-o",
                               "jsonpath={.clusters[0].cluster.server}"], capture_output=True, text=True,
-                             timeout=10, env=_kubectl_env())
+                             timeout=max(0.5, deadline.left(10)), env=_kubectl_env())
     except (OSError, subprocess.SubprocessError):
         return None
     u = urlparse(out.stdout.strip())
@@ -122,25 +144,30 @@ def _kubectl_env():
     return {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home), "LANG": "C.UTF-8"}
 
 
-def reachable(kc, timeout=2.0):
+def reachable(kc, timeout=2.0, deadline=_NO_DEADLINE):
     """Sonde TCP de 2 s du serveur d'API (même règle que la console)."""
-    ep = _endpoint(kc)
-    if ep is None:
+    ep = _endpoint(kc, deadline)
+    if ep is None or deadline.passed():
         return False
     try:
-        with socket.create_connection(ep, timeout=timeout):
+        with socket.create_connection(ep, timeout=max(0.5, deadline.left(timeout))):
             return True
     except OSError:
         return False
 
 
-def can_list(kc, timeout=10):
-    """{sorte: True/False} : `kubectl auth can-i list <sorte> -A`."""
+def can_list(kc, timeout=10, deadline=_NO_DEADLINE):
+    """{sorte: True/False} : `kubectl auth can-i list <sorte> -A` ; une
+    sorte non demandée avant l'échéance compte comme non lisible."""
     out = {}
     for kind, res in ar.KINDS.items():
+        if deadline.passed():
+            out[kind] = False
+            continue
         try:
             p = subprocess.run(["kubectl", "--kubeconfig", kc, "auth", "can-i", "list", res, "-A"],
-                               capture_output=True, text=True, timeout=timeout, env=_kubectl_env())
+                               capture_output=True, text=True, timeout=max(0.5, deadline.left(timeout)),
+                               env=_kubectl_env())
             out[kind] = p.stdout.strip() == "yes"
         except (OSError, subprocess.SubprocessError):
             out[kind] = False
@@ -172,21 +199,35 @@ def _resolve(args):
 # check
 # ---------------------------------------------------------------------------
 
+CHECK_WORKERS = 4
+
+
+def _check_one(c, deadline):
+    row = {"cluster": c["name"], "reachable": False, "can_list": {}, "not_evaluable": [], "warnings": []}
+    if c["failed"]:
+        row["warnings"].append(c["failed"])
+    elif not reachable(c["kc"], deadline=deadline):
+        row["warnings"].append("check_timeout" if deadline.passed() else "cluster_unreachable")
+    else:
+        row["reachable"] = True
+        row["can_list"] = can_list(c["kc"], timeout=5 if deadline.end is not None else 10, deadline=deadline)
+        if deadline.passed() and not all(row["can_list"].values()):
+            row["warnings"].append("check_timeout")
+        elif not all(row["can_list"].values()):
+            row["warnings"].append("partial_rights")
+    row["not_evaluable"] = ar.not_evaluable(row["can_list"] or {k: False for k in ar.KINDS})
+    return row
+
+
 def cmd_check(args):
-    out = []
-    for c in _resolve(args):
-        row = {"cluster": c["name"], "reachable": False, "can_list": {}, "not_evaluable": [], "warnings": []}
-        if c["failed"]:
-            row["warnings"].append(c["failed"])
-        elif not reachable(c["kc"]):
-            row["warnings"].append("cluster_unreachable")
-        else:
-            row["reachable"] = True
-            row["can_list"] = can_list(c["kc"])
-            if not all(row["can_list"].values()):
-                row["warnings"].append("partial_rights")
-        row["not_evaluable"] = ar.not_evaluable(row["can_list"] or {k: False for k in ar.KINDS})
-        out.append(row)
+    """Clusters vérifiés en parallèle (CHECK_WORKERS), chaque appel borné
+    par `--deadline` (revue 2.11.0 M-7) : ce qui n'a pas répondu à temps est
+    rendu avec `check_timeout`, jamais attendu au-delà."""
+    from concurrent.futures import ThreadPoolExecutor
+    deadline = _Deadline(args.deadline) if args.deadline else _NO_DEADLINE
+    clusters = _resolve(args)
+    with ThreadPoolExecutor(max_workers=max(1, min(CHECK_WORKERS, len(clusters)))) as pool:
+        out = list(pool.map(lambda c: _check_one(c, deadline), clusters))
     if args.json:
         print(json.dumps({"clusters": out}))
     else:
@@ -408,6 +449,8 @@ def main(argv=None):
     parsers.append(sp)
     clusters(sp)
     sp.add_argument("--json", action="store_true")
+    sp.add_argument("--deadline", type=float, metavar="SECONDS",
+                    help="answer within this time; what did not answer is reported as check_timeout")
     sp.set_defaults(fn=cmd_check)
 
     sp = sub.add_parser("run", allow_abbrev=False)

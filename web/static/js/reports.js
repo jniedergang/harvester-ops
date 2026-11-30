@@ -48,6 +48,7 @@ const Reports = (() => {
     config_invalid: () => tr('reports.err.config_invalid'),
     report_too_large: () => tr('reports.err.report_too_large'),
     partial_rights: () => tr('reports.err.partial_rights'),
+    check_timeout: () => tr('reports.err.check_timeout'),
   };
   const STEP = {
     read: () => tr('reports.step.read'), model: () => tr('reports.step.model'),
@@ -140,6 +141,9 @@ const Reports = (() => {
     const cl = ((m.summary || {}).clusters) || [];
     const bad = cl.filter((c) => c.state && c.state !== 'ok');
     if (!bad.length) return badge('ok', tr('reports.state.ok'), tr('reports.t.stateOk'));
+    if (bad.length === cl.length && bad.every((c) => c.state === 'error')) {
+      return badge('fail', tr('reports.state.error'), tr('reports.t.stateError'));
+    }
     return badge('warn', tr('reports.state.partial'),
       tr('reports.t.partial', { list: bad.map((c) => c.name).join(', ') }));
   }

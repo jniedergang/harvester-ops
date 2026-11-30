@@ -24387,6 +24387,7 @@ AUDIT_SCRIPT = "harvester-audit.py"
 REPORTS_MAX_CLUSTERS = 20
 REPORTS_LABEL_MAX = 80
 REPORTS_CHECK_TIMEOUT_S = 20
+REPORTS_CHECK_DEADLINE_S = 14         # l'outil répond avant ; le reste en `check_timeout` (revue M-7)
 REPORT_RUN_PREFIX = "report-run:"
 REPORT_DELETE_PREFIX = "report-delete:"
 REPORT_CSP = ("default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; "
@@ -24537,7 +24538,8 @@ def api_reports_check():
         return jsonify({"error": f"{AUDIT_SCRIPT} not deployed"}), 503
     kcs, failed, _who = _reports_kubeconfigs(names)
     try:
-        proc = subprocess.run(cmd + _audit_cluster_args(names, kcs, failed) + ["--json"], capture_output=True,
+        proc = subprocess.run(cmd + _audit_cluster_args(names, kcs, failed)
+                              + ["--json", f"--deadline={REPORTS_CHECK_DEADLINE_S}"], capture_output=True,
                               text=True, timeout=REPORTS_CHECK_TIMEOUT_S)
         rows = json.loads(proc.stdout).get("clusters") or []
     except subprocess.TimeoutExpired:
@@ -24647,7 +24649,7 @@ def api_reports_run():
     kcs, failed, who = _reports_kubeconfigs(names)
     rid = _rstore.new_id()
     cmd = (cmd + _audit_cluster_args(names, kcs, failed)
-           + ([] if guest else ["--no-guest"]) + (["--label", label] if label else [])
+           + ([] if guest else ["--no-guest"]) + ([f"--label={label}"] if label else [])
            + ["--author", author, "--role", role, "--mode", mode, "--report-id", rid]
            + [f"--identity={n}={w}" for n, w in who.items() if w])
     match, why = _reports_busy_rule(author, conf)

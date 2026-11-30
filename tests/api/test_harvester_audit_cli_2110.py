@@ -37,6 +37,8 @@ kc = json.load(open(argv[argv.index("--kubeconfig") + 1]))
 if argv[2:4] == ["config", "view"]:
     print(kc.get("server", "")); sys.exit(0)
 if argv[2:4] == ["auth", "can-i"]:
+    if kc.get("slow"):
+        import time; time.sleep(float(kc["slow"]))
     print(kc.get("can_i", {}).get(argv[5], "yes")); sys.exit(0)
 sys.exit(1)
 '''
@@ -339,3 +341,32 @@ def test_fallback_render_failure_stores_nothing(env, tmp_path, listener):
     assert rc == 1 and "audit_crashed: KeyError" in err and "Traceback" not in err
     assert not list((Path(env["HARVESTER_OPS_STATE_DIR"]) / "reports").glob("ar-*")) \
         if (Path(env["HARVESTER_OPS_STATE_DIR"]) / "reports").exists() else True
+
+
+def test_check_is_parallel_and_bounded_by_its_deadline(env, tmp_path, listener):
+    """M-7 : clusters vérifiés en parallèle ; avec `--deadline`, la réponse
+    arrive à temps et ce qui n'a pas répondu porte `check_timeout`."""
+    import time as _t
+    args = ["check", "--json"]
+    for i in range(4):
+        p = tmp_path / f"s{i}.kc"
+        p.write_text(json.dumps({"server": listener, "slow": 0.4}))
+        args += ["--cluster", f"h{i}", "--kubeconfig", str(p)]
+    t0 = _t.monotonic()
+    rc, out, err = run(env, *args)
+    took = _t.monotonic() - t0
+    assert rc == 0, err
+    assert took < 4 * 6 * 0.4 * 0.6, took                 # séquentiel : 9,6 s
+    assert all(r["warnings"] == [] for r in json.loads(out)["clusters"])
+    slow = []
+    for i in range(6):
+        p = tmp_path / f"v{i}.kc"
+        p.write_text(json.dumps({"server": listener, "slow": 3}))
+        slow += ["--cluster", f"v{i}", "--kubeconfig", str(p)]
+    t0 = _t.monotonic()
+    rc, out, err = run(env, "check", "--json", "--deadline=2", *slow)
+    took = _t.monotonic() - t0
+    assert rc == 0 and took < 6, (took, err)
+    rows = json.loads(out)["clusters"]
+    assert len(rows) == 6 and all("check_timeout" in r["warnings"] for r in rows)
+    assert all("NODE-OVERCOMMIT" in r["not_evaluable"] for r in rows)

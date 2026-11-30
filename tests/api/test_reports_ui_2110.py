@@ -79,3 +79,13 @@ def test_server_values_escaped():
 
 def test_delete_button_only_when_allowed():
     assert "${d.can_delete ? `<button type=\"button\" class=\"btn btn-danger btn-sm tip\" data-rpt-delete" in JS
+
+
+def test_list_shows_an_error_badge_when_no_cluster_was_read():
+    """Revue 2.11.0 M-10 : un rapport dont aucun cluster n'a été lu porte le
+    badge `error`, pas `partial`."""
+    fn = JS[JS.index("function stateOf(m)"):JS.index("function renderList()")]
+    assert "bad.length === cl.length && bad.every((c) => c.state === 'error')" in fn
+    assert "badge('fail', tr('reports.state.error'), tr('reports.t.stateError'))" in fn
+    assert fn.index("'fail'") < fn.index("'warn'")
+    assert I18N.count('"reports.t.stateError"') == 5 and I18N.count('"reports.err.check_timeout"') == 5

@@ -380,3 +380,44 @@ def test_render_crash_is_done_with_a_clear_summary(env, monkeypatch):
     assert run.status == "done" and run.error_summary.startswith("audit_crashed"), run.error_summary
     meta = env["client"].get(f"/api/reports/{r.get_json()['report_id']}").get_json()
     assert meta["degraded"] == "audit_crashed"
+
+
+def test_check_route_bounds_the_tool(env, monkeypatch):
+    """M-7 : la route donne une échéance à l'outil, plus courte que son
+    propre délai d'attente."""
+    seen = {}
+    real = wapp.subprocess.run
+
+    def spy(cmd, **kw):
+        seen["cmd"], seen["timeout"] = cmd, kw.get("timeout")
+        return real(cmd, **kw)
+    monkeypatch.setattr(wapp.subprocess, "run", spy)
+    assert env["client"].post("/api/reports/check", json={"clusters": ["h1"]}).status_code == 200
+    dl = [a for a in seen["cmd"] if a.startswith("--deadline=")]
+    assert dl and float(dl[0].split("=")[1]) < seen["timeout"]
+
+
+def test_cancel_waits_for_the_tool(env):
+    """Revue 2.11.0 M-9 : l'annulation laisse l'action en cours (les gardes
+    d'occupation la voient encore) jusqu'à la sortie de l'outil, qui range
+    alors le statut ; `cancel_waits=False` la dirait annulée aussitôt."""
+    sleepy = json.dumps({"server": json.loads(Path(env["kcs"]["h2"]).read_text())["server"], "fake": {"sleep": 5}})
+    Path(env["kcs"]["h1"]).write_text(sleepy)
+    got = launch(env, ("h1",)).get_json()
+    end = time.time() + 10
+    while time.time() < end and wapp.ACTIONS[got["action_id"]].proc is None:
+        time.sleep(0.05)
+    r = env["client"].delete(f"/api/action/{got['action_id']}")
+    body = r.get_json()
+    assert body["status"] == "running" and body["cancel_requested"] is True, body
+    assert wait(got["action_id"]).status == "cancelled"
+
+
+def test_label_starting_with_a_dash(env):
+    """Revue 2.11.0 M-4 : `--label=<texte>`, un libellé qui commence par un
+    tiret n'est pas pris pour une option."""
+    r = launch(env, ("h1",), label="-x monthly")
+    run = wait(r.get_json()["action_id"])
+    assert run.status == "done", run.error_summary
+    assert env["client"].get(f"/api/reports/{r.get_json()['report_id']}").get_json()["label"] == "-x monthly"
+    assert "--label=-x monthly" in run.cmd
