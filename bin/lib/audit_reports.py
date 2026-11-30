@@ -1,0 +1,409 @@
+"""harvester-ops : seule porte vers la bibliothèque harvester-reports (2.11.0).
+
+Rien d'autre dans la console n'importe `harvester_reports`. Deux modes :
+
+- `api` : la bibliothèque 0.2.0 (audit, merge, render_*, AuditResult) est
+  importable (roue embarquée dans l'image) ;
+- `cli` : repli 0.1.0 (point 357) : `harvester-reports.pyz` épinglé, lancé
+  avec un environnement minimal, son `report.json` converti dans la forme
+  de `to_dict` ; HTML gardé par cluster, CSV fusionnés par la console.
+
+Un cluster en échec ne lève jamais : il devient un ClusterAudit d'erreur
+(codes de la console ci-dessous). Seul un `ConfigError` de la bibliothèque
+(seuils de `reports-config.yaml`) arrête tout, avant la première lecture
+(`ConfigInvalid`). Aucun message rendu ne porte un chemin de kubeconfig, un
+jeton ou le texte d'une exception inconnue (type seul).
+
+Voir docs/design/2026-11-30-rapports-2110-plan.md (tâche 3).
+"""
+
+import csv
+import datetime
+import html
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+SCHEMA_VERSION = 1
+LIBRARY_CODES = ("kubectl_missing", "read_failed", "read_timeout", "guest_info_failed", "bundle_no_yamls",
+                 "bundle_file_unreadable", "vm_parse_failed", "metrics_failed", "metrics_timeout")
+CONSOLE_CODES = ("cluster_unreachable", "cluster_not_visible", "kubeconfig_unavailable", "identity_unavailable",
+                 "audit_crashed", "run_timeout", "config_invalid", "report_too_large")
+ERROR_CODES = LIBRARY_CODES + CONSOLE_CODES
+STEPS = ("read", "model", "metrics", "rules", "done")
+SEVERITIES = ("critical", "warning", "info")
+# sorte de la bibliothèque dont l'échec de lecture vaut « cluster non lu »
+VM_KIND = "VirtualMachine"
+MESSAGE_MAX = 300
+PYZ_ENV = "HARVESTER_REPORTS_PYZ"
+CLI_HTML_RE = re.compile(r"^report-[a-zA-Z0-9][a-zA-Z0-9._-]{0,60}\.html$")
+
+
+class ConfigInvalid(Exception):
+    """`ConfigError` de la bibliothèque sur les seuils : l'action s'arrête
+    avant toute lecture de cluster (code `config_invalid`)."""
+
+
+class DuplicateCluster(ValueError):
+    """Deux clusters de même nom dans un rapport (refusé avant la bibliothèque)."""
+
+
+# ---------------------------------------------------------------------------
+# Bibliothèque
+# ---------------------------------------------------------------------------
+
+def _lib():
+    """Le module harvester_reports s'il parle l'API 0.2.0, sinon None."""
+    try:
+        import harvester_reports as lib
+    except ImportError:
+        return None
+    needed = ("audit", "merge", "render_html", "render_csv", "render_json", "AuditResult", "ConfigError",
+              "HarvesterReportsError")
+    return lib if all(hasattr(lib, n) for n in needed) else None
+
+
+def _pyz():
+    """`harvester-reports.pyz` 0.1.0 du repli (chemin épinglé par
+    l'environnement, sinon à côté de l'outil), ou None."""
+    cand = [os.environ.get(PYZ_ENV)] if os.environ.get(PYZ_ENV) else []
+    here = Path(__file__).resolve().parent
+    cand += [str(here.parent.parent / "web" / "vendor" / "harvester-reports.pyz")]
+    for c in cand:
+        if c and Path(c).is_file():
+            return Path(c)
+    return None
+
+
+def available():
+    """(utilisable, version | None, mode "api" | "cli" | None)."""
+    lib = _lib()
+    if lib is not None:
+        return True, getattr(lib, "__version__", None), "api"
+    pyz = _pyz()
+    if pyz is not None:
+        try:
+            out = subprocess.run([sys.executable, str(pyz), "--version"], capture_output=True, text=True,
+                                 timeout=30, env=_min_env(Path(tempfile.gettempdir())))
+            ver = (out.stdout or out.stderr).strip().split()[-1:] or [None]
+            return True, ver[0], "cli"
+        except (OSError, subprocess.SubprocessError):
+            return False, None, None
+    return False, None, None
+
+
+# ---------------------------------------------------------------------------
+# Erreurs
+# ---------------------------------------------------------------------------
+
+def _scrub(text, secrets=()):
+    """Texte d'erreur montrable : chemins remis masqués, une ligne, borné."""
+    text = " ".join(str(text or "").split())
+    for s in secrets or ():
+        if s:
+            text = text.replace(str(s), "<kubeconfig>")
+    return text[:MESSAGE_MAX]
+
+
+def _clean_error(err, secrets=()):
+    """Erreur partielle réduite à {code, message, kind?, target?}."""
+    if not isinstance(err, dict):
+        err = {"code": "read_failed", "message": str(err)}
+    code = err.get("code") if err.get("code") in ERROR_CODES else "read_failed"
+    out = {"code": code, "message": _scrub(err.get("message"), secrets)}
+    for k in ("kind", "target"):
+        if err.get(k):
+            out[k] = _scrub(err[k], secrets)[:120]
+    return out
+
+
+def failed_cluster(name, code, message, source="live"):
+    """Le ClusterAudit (forme `to_dict`) d'un cluster non lu."""
+    return {"name": name, "source": source, "harvester_version": None, "vms": [], "cluster": {},
+            "findings": [], "counts": {}, "errors": [_clean_error({"code": code, "message": message})]}
+
+
+def _now():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+# ---------------------------------------------------------------------------
+# Audit d'un cluster
+# ---------------------------------------------------------------------------
+
+def audit_cluster(name, kubeconfig=None, bundle=None, guest=True, config=None, timeout=60, progress=None,
+                  work_dir=None):
+    """Audite un cluster ; rend le dict de son ClusterAudit. Jamais
+    d'exception pour un cluster (ClusterAudit d'erreur), sauf ConfigInvalid."""
+    notify = progress or (lambda step, message: None)
+    secrets = [p for p in (kubeconfig, bundle, config) if p]
+    lib = _lib()
+    if lib is None:
+        if _pyz() is None:
+            return failed_cluster(name, "audit_crashed", "harvester-reports is not installed")
+        return _audit_cli(name, kubeconfig, bundle, guest, config, timeout, notify, work_dir, secrets)
+
+    def relay(step, message):
+        if step in STEPS:
+            notify(step, _scrub(message, secrets))
+    try:
+        kw = {"kubeconfig": kubeconfig} if kubeconfig is not None else {"bundle": bundle}
+        res = lib.audit(cluster_name=name, config=config, guest=guest, progress=relay, timeout=timeout, **kw)
+        d = res.to_dict()
+    except lib.ConfigError as e:
+        raise ConfigInvalid(_scrub(e, secrets)) from None
+    except lib.HarvesterReportsError as e:
+        # SourceError d'un cluster illisible (toutes les sortes refusées,
+        # injoignable) : son code stable est gardé, le message est sans secret
+        code = getattr(e, "code", None)
+        if code in LIBRARY_CODES:
+            return failed_cluster(name, code, _scrub(e, secrets), "bundle" if bundle else "live")
+        return failed_cluster(name, "audit_crashed", type(e).__name__, "bundle" if bundle else "live")
+    except Exception as e:                      # noqa: BLE001 : un cluster ne casse pas le rapport
+        return failed_cluster(name, "audit_crashed", type(e).__name__, "bundle" if bundle else "live")
+    clusters = d.get("clusters") or []
+    if len(clusters) != 1:
+        return failed_cluster(name, "audit_crashed", "unexpected result shape", "bundle" if bundle else "live")
+    c = clusters[0]
+    c["name"] = name
+    c["errors"] = [_clean_error(e, secrets) for e in c.get("errors") or []]
+    return c
+
+
+def _min_env(home):
+    """Environnement minimal d'un processus de la bibliothèque : jamais
+    KUBECONFIG ni ~/.kube de la console."""
+    return {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home),
+            "KUBECACHEDIR": str(Path(home) / "kube-cache"), "LANG": "C.UTF-8"}
+
+
+def _audit_cli(name, kubeconfig, bundle, guest, config, timeout, notify, work_dir, secrets):
+    """Repli 0.1.0 : la ligne de commande dans un répertoire privé."""
+    tmp = Path(tempfile.mkdtemp(prefix="hops-audit-", dir=str(work_dir) if work_dir else None))
+    os.chmod(tmp, 0o700)
+    source = "bundle" if bundle else "live"
+    try:
+        out = tmp / "out"
+        cmd = [sys.executable, str(_pyz()), "audit",
+               *(["--kubeconfig", str(kubeconfig)] if kubeconfig else ["--bundle", str(bundle)]),
+               "--cluster-name", name, "--out", str(out)]
+        if not guest:
+            cmd.append("--no-guest")
+        if config:
+            cmd += ["--config", str(config)]
+        notify("read", "reading the cluster with harvester-reports 0.1.0")
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=max(60, timeout * 10),
+                                  env=_min_env(tmp), cwd=str(tmp))
+        except subprocess.TimeoutExpired:
+            return failed_cluster(name, "read_timeout", "harvester-reports 0.1.0 did not answer in time", source)
+        except OSError as e:
+            return failed_cluster(name, "audit_crashed", type(e).__name__, source)
+        try:
+            legacy = json.loads((out / "report.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            if "config" in (proc.stderr or "").lower() and config:
+                raise ConfigInvalid("invalid reports-config.yaml") from None
+            return failed_cluster(name, "audit_crashed", f"harvester-reports 0.1.0 exit {proc.returncode}",
+                                  source)
+        c = from_legacy(legacy)
+        c["name"] = name
+        c["errors"] = [_clean_error(e, secrets) for e in c["errors"]]
+        files = {}
+        for f in ("report.html", "vms.csv", "findings.csv"):
+            try:
+                files[f] = (out / f).read_text(encoding="utf-8")
+            except OSError:
+                files[f] = ""
+        c["_cli"] = files                        # retiré par combine/render
+        notify("done", f"{len(c['vms'])} VMs, {len(c['findings'])} findings")
+        return c
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def from_legacy(d):
+    """report.json de 0.1.0 (meta, cluster, vms, findings, counts) -> dict
+    de ClusterAudit ; erreurs chaînes -> {"code": "read_failed", ...}."""
+    meta = d.get("meta") or {}
+    facts = dict(d.get("cluster") or {})
+    errs = [e if isinstance(e, dict) else {"code": "read_failed", "message": str(e)} for e in facts.get("errors") or []]
+    facts["errors"] = errs
+    return {"name": meta.get("cluster") or "cluster", "source": meta.get("source", ""),
+            "harvester_version": facts.get("version"), "vms": list(d.get("vms") or []), "cluster": facts,
+            "findings": list(d.get("findings") or []), "counts": dict(d.get("counts") or {}), "errors": errs}
+
+
+# ---------------------------------------------------------------------------
+# Rapport combiné
+# ---------------------------------------------------------------------------
+
+def _check_names(cluster_dicts):
+    seen = set()
+    for c in cluster_dicts:
+        if c["name"] in seen:
+            raise DuplicateCluster(f"duplicate cluster name: {c['name']}")
+        seen.add(c["name"])
+
+
+def combine(cluster_dicts):
+    """Un rapport (forme `to_dict`) avec les clusters dans l'ordre donné."""
+    cluster_dicts = list(cluster_dicts)
+    _check_names(cluster_dicts)
+    lib = _lib()
+    if lib is None:                             # repli 0.1.0 : la console assemble elle-même
+        return {"schema_version": SCHEMA_VERSION, "tool_version": available()[1] or "", "generated_at": _now(),
+                "rules": [], "clusters": cluster_dicts, "mode": "cli"}
+    stamp = _now()
+    results = [lib.AuditResult.from_dict({"schema_version": SCHEMA_VERSION, "tool_version": "", "generated_at": stamp,
+                                          "rules": [], "clusters": [c]}) for c in cluster_dicts]
+    try:
+        return lib.merge(results).to_dict()
+    except lib.ConfigError as e:                # doublon vu par la bibliothèque
+        raise DuplicateCluster(_scrub(e)) from None
+
+
+def render(result_dict):
+    """Les fichiers rangés : report.html, report.json, vms.csv, findings.csv
+    (et report-<cluster>.html en repli 0.1.0)."""
+    if result_dict.get("mode") == "cli":
+        return _render_cli(result_dict)
+    lib = _lib()
+    res = lib.AuditResult.from_dict(result_dict)
+    csvs = lib.render_csv(res)
+    return {"report.html": lib.render_html(res), "report.json": lib.render_json(res),
+            "vms.csv": csvs["vms.csv"], "findings.csv": csvs["findings.csv"]}
+
+
+def _with_cluster_column(text, name):
+    rows = list(csv.reader(io.StringIO(text or "")))
+    if not rows:
+        return []
+    return [["cluster"] + rows[0]] + [[name] + r for r in rows[1:]]
+
+
+def _render_cli(result_dict):
+    files, vms, fnd = {}, [], []
+    clusters = []
+    for c in result_dict.get("clusters") or []:
+        extra = c.pop("_cli", None) or {}
+        clusters.append(c)
+        files[f"report-{c['name']}.html"] = extra.get("report.html") or _error_page(c)
+        for acc, key in ((vms, "vms.csv"), (fnd, "findings.csv")):
+            rows = _with_cluster_column(extra.get(key), c["name"])
+            acc.extend(rows if not acc else rows[1:])
+    doc = dict(result_dict, clusters=clusters)
+    doc.pop("mode", None)
+    out = io.StringIO()
+    csv.writer(out).writerows(vms or [["cluster"]])
+    files["vms.csv"] = out.getvalue()
+    out = io.StringIO()
+    csv.writer(out).writerows(fnd or [["cluster"]])
+    files["findings.csv"] = out.getvalue()
+    files["report.json"] = json.dumps(doc, indent=1, sort_keys=True)
+    files["report.html"] = _index_page(clusters)
+    return files
+
+
+def _error_page(c):
+    e = html.escape
+    items = "".join(f"<li>{e(x.get('code', ''))}: {e(x.get('message', ''))}</li>" for x in c.get("errors") or [])
+    return (f"<!DOCTYPE html><html><head><meta charset='utf-8'><title>{e(c['name'])}</title></head><body>"
+            f"<h1>Cluster {e(c['name'])}</h1><p>Not read.</p><ul>{items}</ul></body></html>")
+
+
+def _index_page(clusters):
+    e = html.escape
+    rows = "".join(f"<li>{e(c['name'])}: {len(c.get('vms') or [])} VMs, {len(c.get('findings') or [])} findings, "
+                   f"{len(c.get('errors') or [])} errors</li>" for c in clusters)
+    return ("<!DOCTYPE html><html><head><meta charset='utf-8'><title>Harvester VM audit</title></head><body>"
+            f"<h1>Harvester VM audit</h1><ul>{rows}</ul></body></html>")
+
+
+# ---------------------------------------------------------------------------
+# Résumé (méta et écran)
+# ---------------------------------------------------------------------------
+
+def cluster_state(c):
+    """`error` : aucune VM lue et la liste des VMs non lue (ou cluster pas
+    lu du tout) ; `partial` : lu avec des erreurs ; `ok` sinon."""
+    errs = c.get("errors") or []
+    if not errs:
+        return "ok"
+    if not c.get("vms"):
+        if any(e.get("code") in CONSOLE_CODES for e in errs):
+            return "error"
+        if any(e.get("code") in ("read_failed", "read_timeout") and e.get("kind") in (None, VM_KIND)
+               for e in errs):
+            return "error"
+    return "partial"
+
+
+def _cluster_summary(c, rule_ids):
+    sev = {s: 0 for s in SEVERITIES}
+    for f in c.get("findings") or []:
+        if f.get("severity") in sev:
+            sev[f["severity"]] += 1
+    counts = c.get("counts") or {}
+    na = sum(1 for r in rule_ids if not ((counts.get(r) or {}).get("pass") or (counts.get(r) or {}).get("finding")))
+    out = {"name": c["name"], "source": c.get("source") or "", "harvester_version": c.get("harvester_version"),
+           "vms": len(c.get("vms") or []), **sev, "not_evaluable": na, "state": cluster_state(c),
+           "errors": [{k: v for k, v in e.items() if k in ("code", "message", "target", "kind")}
+                      for e in c.get("errors") or []]}
+    return out
+
+
+def summary(result_dict):
+    rule_ids = [r.get("id") for r in result_dict.get("rules") or [] if r.get("id")]
+    if not rule_ids:
+        rule_ids = sorted({r for c in result_dict.get("clusters") or [] for r in (c.get("counts") or {})})
+    clusters = [_cluster_summary(c, rule_ids) for c in result_dict.get("clusters") or []]
+    total = {"vms": sum(c["vms"] for c in clusters), **{s: sum(c[s] for c in clusters) for s in SEVERITIES},
+             "errors": sum(len(c["errors"]) for c in clusters),
+             "clusters_in_error": sum(1 for c in clusters if c["state"] == "error"),
+             "clusters_partial": sum(1 for c in clusters if c["state"] == "partial")}
+    return {"tool_version": result_dict.get("tool_version") or "", "generated_at": result_dict.get("generated_at") or "",
+            "clusters": clusters, "total": total}
+
+
+# ---------------------------------------------------------------------------
+# Vérification préalable : règles non évaluables selon les sortes lisibles
+# ---------------------------------------------------------------------------
+
+# Sortes lues par la bibliothèque (harvester-reports sources/live.py,
+# RESOURCES) et règles qui en dépendent (rules/vm_rules.py,
+# rules/fleet_rules.py), relevé du 30/11/2026 sur la 0.2.0 en préparation ;
+# à revérifier sur la roue publiée (tâche 1). Une liste refusée rend ces
+# règles non évaluables, jamais conformes.
+KINDS = {"VirtualMachine": "virtualmachines.kubevirt.io",
+         "VirtualMachineInstance": "virtualmachineinstances.kubevirt.io",
+         "KubeVirt": "kubevirts.kubevirt.io",
+         "Node": "nodes",
+         "NetworkAttachmentDefinition": "network-attachment-definitions.k8s.cni.cncf.io",
+         "Setting": "settings.harvesterhci.io"}
+VM_RULES = ("HW-EMULATED-NIC", "HW-EMULATED-DISK", "WIN-HYPERV", "WIN-TIMERS", "NET-SINGLE-QUEUE",
+            "CPU-LIMIT-EQ-VCPU", "DC-SIZING", "AGENT-MISSING", "LARGE-VM-PLACEMENT", "DC-ANTIAFFINITY",
+            "DRIVER-MIX", "DRIVER-OUTDATED", "NODE-OVERCOMMIT")
+KIND_RULES = {"VirtualMachine": VM_RULES,
+              "VirtualMachineInstance": ("AGENT-MISSING", "NODE-OVERCOMMIT"),
+              "KubeVirt": ("MIGRATION-BANDWIDTH",),
+              "Node": ("NODE-OVERCOMMIT",),
+              "NetworkAttachmentDefinition": ("NAD-CONTAINER-IF",),
+              "Setting": ("NODE-OVERCOMMIT", "MIGRATION-BANDWIDTH")}
+# point 359 : pas d'adresse Prometheus en 2.11.0, ces règles ne sont jamais évaluées
+METRIC_RULES = ("MET-CPU-THROTTLE", "MET-RX-DROPS", "MET-VCPU-DELAY")
+
+
+def not_evaluable(can_list):
+    """Règles non évaluables d'après {sorte: lisible} (métriques comprises)."""
+    out = set(METRIC_RULES)
+    for kind, ok in (can_list or {}).items():
+        if not ok:
+            out.update(KIND_RULES.get(kind, ()))
+    return sorted(out)

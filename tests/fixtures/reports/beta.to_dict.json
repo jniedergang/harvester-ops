@@ -1,0 +1,598 @@
+{
+ "clusters": [
+  {
+   "cluster": {
+    "errors": [],
+    "migration_bandwidth": "0",
+    "nads": [
+     {
+      "disable_container_interface": null,
+      "name": "vlan10",
+      "namespace": "demo",
+      "type": "bridge"
+     }
+    ],
+    "nodes": [
+     {
+      "cpu": 16.0,
+      "memory_gib": 64.0,
+      "name": "node-a"
+     },
+     {
+      "cpu": 16.0,
+      "memory_gib": 64.0,
+      "name": "node-b"
+     }
+    ],
+    "overcommit": {
+     "cpu": 1600,
+     "memory": 100,
+     "storage": 200
+    },
+    "version": "v1.8.2",
+    "vmi_read": true
+   },
+   "counts": {
+    "AGENT-MISSING": {
+     "finding": 1,
+     "na": 0,
+     "pass": 2
+    },
+    "CPU-LIMIT-EQ-VCPU": {
+     "finding": 3,
+     "na": 0,
+     "pass": 0
+    },
+    "DC-ANTIAFFINITY": {
+     "finding": 0,
+     "na": 1,
+     "pass": 0
+    },
+    "DC-SIZING": {
+     "finding": 1,
+     "na": 0,
+     "pass": 2
+    },
+    "DRIVER-MIX": {
+     "finding": 0,
+     "na": 3,
+     "pass": 0
+    },
+    "DRIVER-OUTDATED": {
+     "finding": 0,
+     "na": 3,
+     "pass": 0
+    },
+    "HW-EMULATED-DISK": {
+     "finding": 1,
+     "na": 0,
+     "pass": 2
+    },
+    "HW-EMULATED-NIC": {
+     "finding": 1,
+     "na": 0,
+     "pass": 2
+    },
+    "LARGE-VM-PLACEMENT": {
+     "finding": 1,
+     "na": 0,
+     "pass": 2
+    },
+    "MET-CPU-THROTTLE": {
+     "finding": 0,
+     "na": 3,
+     "pass": 0
+    },
+    "MET-RX-DROPS": {
+     "finding": 0,
+     "na": 3,
+     "pass": 0
+    },
+    "MET-VCPU-DELAY": {
+     "finding": 0,
+     "na": 3,
+     "pass": 0
+    },
+    "MIGRATION-BANDWIDTH": {
+     "finding": 1,
+     "na": 0,
+     "pass": 0
+    },
+    "NAD-CONTAINER-IF": {
+     "finding": 1,
+     "na": 0,
+     "pass": 0
+    },
+    "NET-SINGLE-QUEUE": {
+     "finding": 0,
+     "na": 0,
+     "pass": 3
+    },
+    "NODE-OVERCOMMIT": {
+     "finding": 1,
+     "na": 0,
+     "pass": 1
+    },
+    "WIN-HYPERV": {
+     "finding": 1,
+     "na": 0,
+     "pass": 2
+    },
+    "WIN-TIMERS": {
+     "finding": 1,
+     "na": 0,
+     "pass": 2
+    }
+   },
+   "errors": [],
+   "findings": [
+    {
+     "detail": "nic0=e1000",
+     "rule_id": "HW-EMULATED-NIC",
+     "severity": "critical",
+     "target": "demo/win-legacy"
+    },
+    {
+     "detail": "rootdisk=sata",
+     "rule_id": "HW-EMULATED-DISK",
+     "severity": "critical",
+     "target": "demo/win-legacy"
+    },
+    {
+     "detail": "missing: relaxed, vapic, spinlocks, vpindex, synic, synictimer, ipi, runtime, reset",
+     "rule_id": "WIN-HYPERV",
+     "severity": "warning",
+     "target": "demo/win-dc01"
+    },
+    {
+     "detail": "not as recommended: hpet, hyperv, pit, rtc",
+     "rule_id": "WIN-TIMERS",
+     "severity": "warning",
+     "target": "demo/win-dc01"
+    },
+    {
+     "detail": "limit 16 = 16 vCPU",
+     "rule_id": "CPU-LIMIT-EQ-VCPU",
+     "severity": "info",
+     "target": "demo/linux-app"
+    },
+    {
+     "detail": "limit 2 = 2 vCPU",
+     "rule_id": "CPU-LIMIT-EQ-VCPU",
+     "severity": "info",
+     "target": "demo/win-dc01"
+    },
+    {
+     "detail": "limit 4 = 4 vCPU",
+     "rule_id": "CPU-LIMIT-EQ-VCPU",
+     "severity": "info",
+     "target": "demo/win-legacy"
+    },
+    {
+     "detail": "2 vCPU / 4 GiB",
+     "rule_id": "DC-SIZING",
+     "severity": "warning",
+     "target": "demo/win-dc01"
+    },
+    {
+     "detail": "guest agent not connected",
+     "rule_id": "AGENT-MISSING",
+     "severity": "warning",
+     "target": "demo/win-legacy"
+    },
+    {
+     "detail": "16 vCPU / 64 GiB without dedicated CPU placement",
+     "rule_id": "LARGE-VM-PLACEMENT",
+     "severity": "info",
+     "target": "demo/linux-app"
+    },
+    {
+     "detail": "bridge network without disableContainerInterface",
+     "rule_id": "NAD-CONTAINER-IF",
+     "severity": "warning",
+     "target": "demo/vlan10"
+    },
+    {
+     "detail": "bandwidthPerMigration='0': QEMU applies its default cap",
+     "rule_id": "MIGRATION-BANDWIDTH",
+     "severity": "info",
+     "target": "kubevirt"
+    },
+    {
+     "detail": "18 vCPU on 16 threads (1.1x), 68 GiB guest memory on 64 GiB (106%)",
+     "rule_id": "NODE-OVERCOMMIT",
+     "severity": "info",
+     "target": "node-a"
+    }
+   ],
+   "harvester_version": "v1.8.2",
+   "name": "beta",
+   "source": "bundle",
+   "vms": [
+    {
+     "agent_connected": true,
+     "anti_affinity": false,
+     "cores": 16,
+     "cpu_limit": 16.0,
+     "cpu_model": "",
+     "cpu_request": null,
+     "dc_candidate": false,
+     "dedicated_cpu": false,
+     "disks": [
+      {
+       "bus": "virtio",
+       "kind": "disk",
+       "name": "rootdisk"
+      }
+     ],
+     "drivers": [],
+     "eviction_strategy": "",
+     "firmware": "bios",
+     "hyperv": [],
+     "io_threads_policy": "",
+     "is_dc": false,
+     "machine_type": "",
+     "memory_gib": 64.0,
+     "metrics": {},
+     "multiqueue": true,
+     "name": "linux-app",
+     "namespace": "demo",
+     "nics": [
+      {
+       "mac": "",
+       "model": "virtio",
+       "name": "nic0",
+       "network": "demo/vlan10"
+      }
+     ],
+     "node": "node-a",
+     "numa": false,
+     "os_family": "linux",
+     "os_name": "SUSE Linux Enterprise Server 15 SP7",
+     "qos_class": "Burstable",
+     "running": true,
+     "sockets": 1,
+     "threads": 1,
+     "timers": {},
+     "vcpu": 16,
+     "vmware_origin": false
+    },
+    {
+     "agent_connected": true,
+     "anti_affinity": false,
+     "cores": 2,
+     "cpu_limit": 2.0,
+     "cpu_model": "",
+     "cpu_request": 0.125,
+     "dc_candidate": true,
+     "dedicated_cpu": false,
+     "disks": [
+      {
+       "bus": "virtio",
+       "kind": "disk",
+       "name": "rootdisk"
+      }
+     ],
+     "drivers": [],
+     "eviction_strategy": "",
+     "firmware": "bios",
+     "hyperv": [],
+     "io_threads_policy": "",
+     "is_dc": true,
+     "machine_type": "",
+     "memory_gib": 4.0,
+     "metrics": {},
+     "multiqueue": false,
+     "name": "win-dc01",
+     "namespace": "demo",
+     "nics": [
+      {
+       "mac": "52:54:00:00:00:01",
+       "model": "virtio",
+       "name": "nic0",
+       "network": "demo/vlan10"
+      }
+     ],
+     "node": "node-a",
+     "numa": false,
+     "os_family": "windows",
+     "os_name": "Windows Server 2022 Standard",
+     "qos_class": "Burstable",
+     "running": true,
+     "sockets": 1,
+     "threads": 1,
+     "timers": {},
+     "vcpu": 2,
+     "vmware_origin": false
+    },
+    {
+     "agent_connected": false,
+     "anti_affinity": false,
+     "cores": 4,
+     "cpu_limit": 4.0,
+     "cpu_model": "",
+     "cpu_request": null,
+     "dc_candidate": false,
+     "dedicated_cpu": false,
+     "disks": [
+      {
+       "bus": "sata",
+       "kind": "disk",
+       "name": "rootdisk"
+      },
+      {
+       "bus": "sata",
+       "kind": "cdrom",
+       "name": "cd"
+      }
+     ],
+     "drivers": [],
+     "eviction_strategy": "",
+     "firmware": "bios",
+     "hyperv": [
+      "ipi",
+      "relaxed",
+      "reset",
+      "runtime",
+      "spinlocks",
+      "synic",
+      "synictimer",
+      "vapic",
+      "vpindex"
+     ],
+     "io_threads_policy": "",
+     "is_dc": false,
+     "machine_type": "",
+     "memory_gib": 16.0,
+     "metrics": {},
+     "multiqueue": false,
+     "name": "win-legacy",
+     "namespace": "demo",
+     "nics": [
+      {
+       "mac": "00:50:56:00:00:02",
+       "model": "e1000",
+       "name": "nic0",
+       "network": "demo/vlan10"
+      }
+     ],
+     "node": "node-b",
+     "numa": false,
+     "os_family": "windows",
+     "os_name": "",
+     "qos_class": "Burstable",
+     "running": true,
+     "sockets": 1,
+     "threads": 1,
+     "timers": {
+      "hpet": {
+       "present": false
+      },
+      "hyperv": {},
+      "pit": {
+       "tickPolicy": "delay"
+      },
+      "rtc": {
+       "tickPolicy": "catchup"
+      }
+     },
+     "vcpu": 4,
+     "vmware_origin": true
+    }
+   ]
+  }
+ ],
+ "generated_at": "2026-11-30T11:51:49Z",
+ "rules": [
+  {
+   "fix": "Install the VirtIO/VMDP network driver in the guest, then set `model: virtio` on the interface.",
+   "id": "HW-EMULATED-NIC",
+   "rationale": "Emulated NICs (e1000, rtl8139) are single-queue, emulated in user space and much slower than virtio.",
+   "references": [
+    "https://kubevirt.io/user-guide/network/interfaces_and_networks/"
+   ],
+   "restart": true,
+   "scope": "all VMs",
+   "severity": "critical",
+   "title": "Emulated network card"
+  },
+  {
+   "fix": "Install the VirtIO/VMDP storage driver (initialise it with a temporary virtio disk), then set `bus: virtio`.",
+   "id": "HW-EMULATED-DISK",
+   "rationale": "SATA and IDE disks are emulated: higher latency and CPU cost than virtio.",
+   "references": [
+    "https://kubevirt.io/user-guide/compute/virtual_hardware/"
+   ],
+   "restart": true,
+   "scope": "all VMs",
+   "severity": "critical",
+   "title": "Emulated disk bus"
+  },
+  {
+   "fix": "spec.template.spec.domain.features.hyperv: relaxed, vapic, spinlocks (8191), vpindex, synic, synictimer, ipi, runtime, reset.",
+   "id": "WIN-HYPERV",
+   "rationale": "Windows uses costly emulated timer and interrupt paths without the enlightenments; they are not enabled by default.",
+   "references": [
+    "https://documentation.suse.com/en-us/cloudnative/virtualization/v1.8/en/virtual-machines/create-windows-vm.html"
+   ],
+   "restart": true,
+   "scope": "Windows VMs",
+   "severity": "warning",
+   "title": "Windows without the recommended Hyper-V enlightenments"
+  },
+  {
+   "fix": "spec.template.spec.domain.clock.timer: hpet {present: false}, hyperv {}, pit {tickPolicy: delay}, rtc {tickPolicy: catchup}.",
+   "id": "WIN-TIMERS",
+   "rationale": "The recommended timers avoid HPET emulation and keep time stable under load.",
+   "references": [
+    "https://documentation.suse.com/en-us/cloudnative/virtualization/v1.8/en/virtual-machines/create-windows-vm.html"
+   ],
+   "restart": true,
+   "scope": "Windows VMs",
+   "severity": "warning",
+   "title": "Windows clock timers not as recommended"
+  },
+  {
+   "fix": "spec.template.spec.domain.devices.networkInterfaceMultiqueue: true (pilot first).",
+   "id": "NET-SINGLE-QUEUE",
+   "rationale": "With one queue, all receive traffic goes through one vCPU and one vhost thread; bursts cause drops.",
+   "references": [
+    "https://kubevirt.io/user-guide/network/interfaces_and_networks/"
+   ],
+   "restart": true,
+   "scope": "VMs with 4 vCPU or more",
+   "severity": "info",
+   "title": "Single network queue on a multi-vCPU VM"
+  },
+  {
+   "fix": "Check throttling (container_cpu_cfs_throttled_periods_total); size vCPU with headroom or review the CPU overcommit setting.",
+   "id": "CPU-LIMIT-EQ-VCPU",
+   "rationale": "The compute container quota also carries QEMU's own threads (emulator, I/O, vhost); the guest can be throttled.",
+   "references": [
+    "https://kubevirt.io/user-guide/compute/dedicated_cpu_resources/"
+   ],
+   "restart": false,
+   "scope": "all VMs",
+   "severity": "info",
+   "title": "CPU limit equal to the vCPU count"
+  },
+  {
+   "fix": "At least 4 vCPU and 8 GiB; stagger the update windows of the DCs of a domain.",
+   "id": "DC-SIZING",
+   "rationale": "Domain controllers need headroom for updates, Group Policy and authentication bursts.",
+   "references": [
+    "https://documentation.suse.com/en-us/cloudnative/virtualization/v1.8/en/virtual-machines/create-windows-vm.html"
+   ],
+   "restart": true,
+   "scope": "domain controllers",
+   "severity": "warning",
+   "title": "Undersized domain controller"
+  },
+  {
+   "fix": "Install and start the QEMU guest agent (part of VMDP for Windows).",
+   "id": "AGENT-MISSING",
+   "rationale": "Without the agent, soft reboot, guest information and graceful shutdown do not work reliably.",
+   "references": [
+    "https://kubevirt.io/user-guide/compute/virtual_hardware/"
+   ],
+   "restart": false,
+   "scope": "running VMs",
+   "severity": "warning",
+   "title": "Guest agent not connected"
+  },
+  {
+   "fix": "For latency-sensitive large VMs: enable the CPU manager on at least two nodes and set dedicatedCpuPlacement: true.",
+   "id": "LARGE-VM-PLACEMENT",
+   "rationale": "Large VMs share host CPUs with every other VM and can span host NUMA nodes.",
+   "references": [
+    "https://kubevirt.io/user-guide/compute/dedicated_cpu_resources/"
+   ],
+   "restart": true,
+   "scope": "large VMs",
+   "severity": "info",
+   "title": "Large VM without dedicated CPU placement"
+  },
+  {
+   "fix": "Add a podAntiAffinity rule on a shared label to the VMs of each DC pair.",
+   "id": "DC-ANTIAFFINITY",
+   "rationale": "Both DCs of a domain can land on the same host and fail together.",
+   "references": [
+    "https://kubevirt.io/user-guide/compute/node_assignment/"
+   ],
+   "restart": false,
+   "scope": "domain controller pairs",
+   "severity": "warning",
+   "title": "Domain controller pair without anti-affinity"
+  },
+  {
+   "fix": "Standardise on one VMDP release and pin it in the VM templates.",
+   "id": "DRIVER-MIX",
+   "rationale": "Mixed VMDP levels make incidents hard to reproduce; non-SUSE virtio drivers are outside the VMDP support scope.",
+   "references": [
+    "https://github.com/SUSE/vmdp/releases"
+   ],
+   "restart": false,
+   "scope": "Windows fleet (driver CSV)",
+   "severity": "info",
+   "title": "Mixed guest driver versions"
+  },
+  {
+   "fix": "Upgrade VMDP in the guest (a guest reboot is enough).",
+   "id": "DRIVER-OUTDATED",
+   "rationale": "Fixes only help the VMs running them.",
+   "references": [
+    "https://github.com/SUSE/vmdp/releases"
+   ],
+   "restart": false,
+   "scope": "Windows VMs (driver CSV)",
+   "severity": "info",
+   "title": "Guest driver older than the latest known release"
+  },
+  {
+   "fix": "Add \"disableContainerInterface\": true to the bridge NAD config (see the issue for the procedure).",
+   "id": "NAD-CONTAINER-IF",
+   "rationale": "During live migration the VM MAC address moves several times, causing connectivity loss.",
+   "references": [
+    "https://github.com/harvester/harvester/issues/10653"
+   ],
+   "restart": false,
+   "scope": "cluster",
+   "severity": "warning",
+   "title": "Bridge network without disableContainerInterface"
+  },
+  {
+   "fix": "Set an explicit bandwidthPerMigration in the kubevirt-migration setting.",
+   "id": "MIGRATION-BANDWIDTH",
+   "rationale": "With bandwidthPerMigration unset or 0, migrations run at QEMU's default cap whatever the link speed.",
+   "references": [
+    "https://github.com/harvester/harvester/issues/10482"
+   ],
+   "restart": false,
+   "scope": "cluster",
+   "severity": "info",
+   "title": "Migration bandwidth not set"
+  },
+  {
+   "fix": "Rebalance VMs or review the overcommit-config setting.",
+   "id": "NODE-OVERCOMMIT",
+   "rationale": "High vCPU or memory overcommit on a host increases vCPU wait and the risk of memory pressure.",
+   "references": [],
+   "restart": false,
+   "scope": "cluster",
+   "severity": "info",
+   "title": "Host overcommit above thresholds"
+  },
+  {
+   "fix": "Add vCPU headroom or review CPU limits and overcommit.",
+   "id": "MET-CPU-THROTTLE",
+   "rationale": "Throttling of the compute container slows the guest and QEMU's own threads.",
+   "references": [],
+   "restart": false,
+   "scope": "running VMs",
+   "severity": "warning",
+   "title": "Compute container CPU throttling (measured)"
+  },
+  {
+   "fix": "Rebalance VMs across hosts or reduce CPU overcommit on the host.",
+   "id": "MET-VCPU-DELAY",
+   "rationale": "vCPU delay is time the guest wanted to run but the host did not schedule it.",
+   "references": [],
+   "restart": false,
+   "scope": "running VMs",
+   "severity": "warning",
+   "title": "vCPU waiting for host CPU (measured)"
+  },
+  {
+   "fix": "Enable multiqueue, check the guest driver and its receive buffers.",
+   "id": "MET-RX-DROPS",
+   "rationale": "Drops on the host side mean the guest receive queue was full.",
+   "references": [],
+   "restart": false,
+   "scope": "running VMs",
+   "severity": "info",
+   "title": "Packets dropped towards the guest (measured)"
+  }
+ ],
+ "schema_version": 1,
+ "tool_version": "0.1.0"
+}
