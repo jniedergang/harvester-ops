@@ -1457,6 +1457,9 @@ def required_role_for(path, method):
     # en opérateur)
     if path.startswith("/api/replication/"):
         return _replication_required_role(path, method)
+    # 2.11.0 : rapports d'audit (lancer en lecteur, supprimer en admin)
+    if path == "/api/reports" or path.startswith("/api/reports/"):
+        return _reports_required_role(path, method)
     # 2.9.0 : magasin de secrets. Bandeau de panne pour tous ; état pour les
     # opérateurs ; tout le reste (noms, versions, gestes) à l'administrateur
     if path.startswith("/api/secrets/") and method in ("GET", "HEAD", "OPTIONS"):
@@ -1483,6 +1486,10 @@ def required_role_for(path, method):
     # lancer (contrôlé par api_action_cancel ; admin pour une action qui ne
     # le dit pas) : un opérateur annule son propre geste sur une VM KVM
     if method == "DELETE" and path.startswith("/api/action/"):
+        # 2.11.0 : un lecteur annule son propre audit (contrôlé par la route)
+        run = ACTIONS.get(path[len("/api/action/"):])
+        if run is not None and str(run.action).startswith("report-run:"):
+            return "viewer"
         return "operator"
     if path.startswith(("/api/registries", "/api/artefacts")):
         return _artefacts_required_role(path)
@@ -1937,6 +1944,11 @@ def _metric_action(action):
     (et `replication:create:<nom>`) devient `replication:<op>`, pour ne pas
     ouvrir une série par plan ni exposer un nom de plan."""
     action = str(action or "unknown")
+    # 2.11.0 : une série par geste, pas une par rapport
+    if action.startswith("report-run:"):
+        return "report:run"
+    if action.startswith("report-delete:"):
+        return "report:delete"
     if action.startswith("replication:"):
         parts = action.split(":")
         return "replication:" + (parts[1] if parts[1] == "create" else parts[-1])
@@ -14433,6 +14445,10 @@ def api_action_cancel(run_id):
         return jsonify({"error": "forbidden", "role": current_role(), "required": need,
                         "hint": f"cancelling this action needs the '{need}' role, "
                                 f"like starting it"}), 403
+    # 2.11.0 : l'audit d'une autre personne n'existe pas pour un lecteur
+    if str(run.action).startswith("report-run:") and current_role() != "admin" \
+            and (run.result or {}).get("author") != (current_user() or "-"):
+        abort(404)
     _action_request_cancel(run)
     return jsonify(run.to_dict())
 
@@ -24253,6 +24269,403 @@ def _start_capi_shim_guard():
         CAPI_SHIM_GUARD = CapiShimGuard()
         CAPI_SHIM_GUARD.start()
     return CAPI_SHIM_GUARD
+
+
+# ---------------------------------------------------------------------------
+# 2.11.0 : section Rapports, audits en lecture seule des VMs d'un ou de
+# plusieurs clusters (harvester-reports). L'interface ne parle jamais à la
+# bibliothèque : elle lance `bin/harvester-audit.py` en action suivie
+# (`report-run:<id>`), avec le kubeconfig de la personne pour chaque cluster
+# (session Rancher ou copie usurpée), résolu ICI dans la requête. Rapports
+# rangés sous `<état>/reports/` (bin/lib/reports_store.py), visibles par leur
+# auteur et les administrateurs (404 pour les autres). Le HTML s'affiche dans
+# un cadre isolé sans script, servi par `/view` avec sa propre CSP.
+# Voir docs/design/2026-11-30-rapports-2110-plan.md (tâche 5).
+# ---------------------------------------------------------------------------
+import reports_store as _rstore  # noqa: E402
+
+AUDIT_SCRIPT = "harvester-audit.py"
+REPORTS_MAX_CLUSTERS = 20
+REPORTS_LABEL_MAX = 80
+REPORTS_CHECK_TIMEOUT_S = 20
+REPORT_RUN_PREFIX = "report-run:"
+REPORT_DELETE_PREFIX = "report-delete:"
+REPORT_CSP = ("default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; "
+              "form-action 'none'; frame-ancestors 'self'; sandbox allow-popups allow-popups-to-escape-sandbox")
+REPORT_TYPES = {"report.html": "text/html; charset=utf-8", "report.json": "application/json",
+                "vms.csv": "text/csv; charset=utf-8", "findings.csv": "text/csv; charset=utf-8"}
+_REPORT_RUNNING = ("starting", "running")
+
+
+def _reports_required_role(path, method):
+    """Lancer et vérifier : lecteur (décision 348, rien n'est écrit sur un
+    cluster, les droits de la personne s'appliquent) ; supprimer : admin."""
+    if method == "DELETE":
+        return "admin"
+    return "viewer"
+
+
+def _report_download_name(report_id, filename):
+    if filename.endswith(".csv"):
+        return f"harvester-audit-{report_id}-{filename}"
+    return f"harvester-audit-{report_id}.{filename.rsplit('.', 1)[1]}"
+
+
+def _audit_cmd(sub):
+    script = BIN_DIR / AUDIT_SCRIPT
+    if not script.is_file():
+        return None
+    return [sys.executable, str(script), sub, f"--state-dir={_state_dir()}"]
+
+
+def _reports_viewer():
+    """(compte, administrateur ?) de la personne."""
+    return current_user() or "", current_role() == "admin"
+
+
+def _reports_mode():
+    """Comment les clusters seront lus : session Rancher, identité usurpée,
+    ou compte de la console (délégation éteinte, mode ouvert)."""
+    if _sso_session() is not None:
+        return "sso"
+    if current_cluster_identity():
+        return "delegated"
+    return "console"
+
+
+def _reports_clusters(body):
+    """Noms de clusters du corps, contrôlés ; (liste, None) ou (None, réponse)."""
+    names = body.get("clusters") if isinstance(body, dict) else None
+    if not isinstance(names, list) or not names:
+        return None, (jsonify({"error": "clusters expects a list of 1 to 20 cluster names",
+                               "code": "invalid-clusters"}), 400)
+    if len(names) > REPORTS_MAX_CLUSTERS:
+        return None, (jsonify({"error": f"at most {REPORTS_MAX_CLUSTERS} clusters in one report",
+                               "code": "too-many-clusters"}), 400)
+    if not all(isinstance(n, str) and _cd.NAME_RE.match(n) for n in names):
+        return None, (jsonify({"error": "invalid cluster name", "code": "invalid-clusters"}), 400)
+    if len(set(names)) != len(names):
+        return None, (jsonify({"error": "a cluster is given twice", "code": "duplicate-cluster"}), 400)
+    visible = _visible_cluster_names()
+    hidden = [n for n in names if n not in visible]
+    if hidden:
+        return None, (jsonify({"error": "unknown cluster", "code": "cluster_not_visible",
+                               "clusters": hidden}), 404)
+    return names, None
+
+
+def _reports_kubeconfigs(names):
+    """Kubeconfig de la personne pour chaque cluster, résolu dans la requête
+    (le fil de travail n'a pas de contexte : v1.32.0). Un cluster qui ne se
+    résout pas part en échec, jamais avec le kubeconfig de la console.
+    Rend ({nom: chemin}, {nom: code d'échec}, {nom: identité présentée})."""
+    kcs, failed, who = {}, {}, {}
+    mode = _reports_mode()
+    ident = current_cluster_identity() or {}
+    for n in names:
+        try:
+            kc = _kubectl_for_cluster(n)
+        except IdentityDelegationError:
+            failed[n] = "identity_unavailable"
+            continue
+        except (_sst.SecretError, _sst.SecretMissing):
+            failed[n] = "kubeconfig_unavailable"
+            continue
+        if not kc:
+            failed[n] = "kubeconfig_unavailable"
+            continue
+        kcs[n] = kc
+        who[n] = ("rancher-session" if mode == "sso" else
+                  str(ident.get("user") or "")[:120] if mode == "delegated" else "console")
+    return kcs, failed, who
+
+
+def _audit_cluster_args(names, kcs, failed):
+    args = []
+    for n in names:
+        args += ["--cluster", n]
+        if n in kcs:
+            args += ["--kubeconfig", kcs[n]]
+        else:
+            args.append(f"--failed={n}={failed[n]}")
+    return args
+
+
+@app.route("/api/reports")
+@requires_auth
+def api_reports_list():
+    """Rapports visibles (méta seulement) ; `?scope=<scope_id>` filtre."""
+    scope = request.args.get("scope") or None
+    if scope is not None and not re.match(r"^[0-9a-f]{12}$", scope):
+        return jsonify({"error": "invalid scope", "code": "invalid-scope"}), 400
+    viewer, admin = _reports_viewer()
+    conf = _rstore.settings(_state_dir())
+    with ACTIONS_LOCK:
+        running = [{"action_id": r.id, "report_id": (r.result or {}).get("report_id"),
+                    "clusters": (r.result or {}).get("clusters") or []}
+                   for r in ACTIONS.values() if str(r.action).startswith(REPORT_RUN_PREFIX)
+                   and r.status in _REPORT_RUNNING and (admin or (r.result or {}).get("author") == viewer)]
+    return jsonify({"reports": _rstore.list_reports(_state_dir(), viewer, admin, scope), "running": running,
+                    "settings": {"guest_default": conf["guest_default"]}, "admin": admin,
+                    "mode": _reports_mode()})
+
+
+@app.route("/api/reports/check", methods=["POST"])
+@requires_auth
+@_rate_limit("20 per minute")
+def api_reports_check():
+    """Vérification préalable, lecture seule, aucune action : par cluster,
+    joignable, droits de liste de la personne, règles non évaluables."""
+    names, err = _reports_clusters(request.get_json(silent=True) or {})
+    if err:
+        return err
+    cmd = _audit_cmd("check")
+    if cmd is None:
+        return jsonify({"error": f"{AUDIT_SCRIPT} not deployed"}), 503
+    kcs, failed, _who = _reports_kubeconfigs(names)
+    try:
+        proc = subprocess.run(cmd + _audit_cluster_args(names, kcs, failed) + ["--json"], capture_output=True,
+                              text=True, timeout=REPORTS_CHECK_TIMEOUT_S)
+        rows = json.loads(proc.stdout).get("clusters") or []
+    except subprocess.TimeoutExpired:
+        return jsonify({"error": "the check took too long", "code": "check-timeout"}), 504
+    except (OSError, ValueError, AttributeError):
+        return jsonify({"error": "the check failed", "code": "check-failed"}), 502
+    return jsonify({"mode": _reports_mode(), "clusters": [
+        {k: r.get(k) for k in ("cluster", "reachable", "can_list", "not_evaluable", "warnings")} for r in rows]})
+
+
+def _reports_busy_rule(author, conf):
+    """Règle de concurrence contrôlée sous le verrou d'inscription de
+    `_cli_action` : un audit en cours par personne (409 `report-running`),
+    `max_running` dans la console (429 `reports-busy`)."""
+    why = {}
+
+    def match(r):
+        if why:
+            return True
+        if not str(r.action).startswith(REPORT_RUN_PREFIX):
+            return False
+        live = [a for a in ACTIONS.values() if str(a.action).startswith(REPORT_RUN_PREFIX)
+                and a.status in _REPORT_RUNNING]
+        mine = [a for a in live if (a.result or {}).get("author") == author]
+        if len(mine) >= conf["max_running_per_person"]:
+            why.update(code="report-running", status=409, running=mine[0].id)
+        elif len(live) >= conf["max_running"]:
+            why.update(code="reports-busy", status=429)
+        return bool(why)
+    return match, why
+
+
+def _report_summarize(state):
+    """Issue d'un audit : 0 tous lus, 3 rangé avec des erreurs (fait, avec
+    avertissement), 1 rien de lu (rangé), tué = annulé (rien de rangé)."""
+    def summarize(run, rc, data, last_error):
+        rid = (run.result or {}).get("report_id")
+        out = data if isinstance(data, dict) else {}
+        total = ((out.get("summary") or {}).get("total")) or None
+        if total is not None:
+            run.result = dict(run.result or {}, summary=total)
+        if (run.result or {}).get("timed_out"):
+            _rstore.discard_part(state, rid)
+            return "error", "run_timeout: the audit took longer than allowed and was stopped"
+        if run.cancel_requested or run.status == "cancelled" or rc < 0:
+            # point 360 : rien de rangé, le reste d'un rangement interrompu effacé
+            _rstore.discard_part(state, rid)
+            if rid and _rstore.ID_RE.match(rid):
+                _rstore.delete(state, rid)
+            return "cancelled", "cancelled: no report stored"
+        if rc == 0:
+            return "done", None
+        if rc == 3:
+            return "done", "partial: some clusters could not be fully read (see the report)"
+        if rc == 1 and out.get("report_id"):
+            return "error", "no cluster could be read; the report is stored"
+        _rstore.discard_part(state, rid)
+        return "error", (last_error or f"exit {rc}")
+    return summarize
+
+
+def _report_timeout_watch(run, minutes):
+    """Délai global de l'action (`run_timeout_min`) : SIGTERM, puis SIGKILL
+    après le délai de grâce."""
+    def fire():
+        if run.status in _REPORT_RUNNING and run.proc is not None and run.proc.poll() is None:
+            run.result = dict(run.result or {}, timed_out=True)
+            run.proc.terminate()
+            _kill_after_grace(run)
+    t = threading.Timer(minutes * 60, fire)
+    t.daemon = True
+    t.start()
+    return t
+
+
+@app.route("/api/reports", methods=["POST"])
+@requires_auth
+@_rate_limit("6 per minute")
+def api_reports_run():
+    """Lance un audit : {clusters: [1 à 20], guest: bool, label?: texte}.
+    Réponse 202 {action_id, report_id}."""
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({"error": "a JSON object is expected"}), 400
+    names, err = _reports_clusters(body)
+    if err:
+        return err
+    label = body.get("label") or ""
+    if not isinstance(label, str) or len(label) > REPORTS_LABEL_MAX or any(ord(c) < 32 for c in label):
+        return jsonify({"error": f"label expects a text of {REPORTS_LABEL_MAX} characters at most",
+                        "code": "invalid-label"}), 400
+    guest = body.get("guest")
+    if guest is not None and not isinstance(guest, bool):
+        return jsonify({"error": "guest expects true or false", "code": "invalid-guest"}), 400
+    cmd = _audit_cmd("run")
+    if cmd is None:
+        return jsonify({"error": f"{AUDIT_SCRIPT} not deployed"}), 503
+    state = _state_dir()
+    conf = _rstore.settings(state)
+    guest = conf["guest_default"] if guest is None else guest
+    viewer, _admin = _reports_viewer()
+    author = viewer or "-"
+    role, mode = current_role(), _reports_mode()
+    kcs, failed, who = _reports_kubeconfigs(names)
+    rid = _rstore.new_id()
+    cmd = (cmd + _audit_cluster_args(names, kcs, failed)
+           + ([] if guest else ["--no-guest"]) + (["--label", label] if label else [])
+           + ["--author", author, "--role", role, "--mode", mode, "--report-id", rid]
+           + [f"--identity={n}={w}" for n, w in who.items() if w])
+    match, why = _reports_busy_rule(author, conf)
+    scope = _rstore.scope_of(names)[0]
+
+    def setup(run):
+        run.required_role = "viewer"
+        run.kill_grace = 20
+        run.cancel_waits = True                 # l'outil sort, la console range le statut
+        run.result = {"report_id": rid, "author": author, "clusters": names, "mode": mode}
+        run.secret_skip = tuple(_action_secret_refs(names))     # l'outil a ses kubeconfigs en arguments
+    run, err = _cli_action(scope, f"{REPORT_RUN_PREFIX}{rid}", cmd, "harvester-audit", capture=True,
+                           busy_clusters=("\0reports",), busy_match=match, id_arg=True, setup=setup,
+                           summarize=_report_summarize(state))
+    if err:
+        if why:
+            body = {"error": "an audit of yours is already running" if why["code"] == "report-running"
+                    else "too many audits are running in the console", "code": why["code"]}
+            if why.get("running"):
+                body["running"] = why["running"]
+            return jsonify(body), why["status"]
+        return err
+    _report_timeout_watch(run, conf["run_timeout_min"])
+    return jsonify({"action_id": run.id, "report_id": rid}), 202
+
+
+def _report_id_or_400(report_id):
+    if not _rstore.ID_RE.match(report_id or ""):
+        return jsonify({"error": "invalid report id", "code": "invalid-report-id"}), 400
+    return None
+
+
+@app.route("/api/reports/<report_id>")
+@requires_auth
+def api_report_get(report_id):
+    err = _report_id_or_400(report_id)
+    if err:
+        return err
+    viewer, admin = _reports_viewer()
+    meta = _rstore.get(_state_dir(), report_id, viewer, admin)
+    if meta is None:
+        return jsonify({"error": "no such report", "code": "report-not-found"}), 404
+    return jsonify(dict(meta, can_delete=admin))
+
+
+def _report_html_headers(resp):
+    resp.headers["Content-Security-Policy"] = REPORT_CSP
+    resp.headers["X-Frame-Options"] = "SAMEORIGIN"
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+_HEAD_RE = re.compile(rb"<head(\s[^>]*)?>", re.IGNORECASE)
+
+
+def _with_base_target(html_bytes):
+    """`<base target="_blank">` juste après `<head>` (point 351), une fois :
+    les liens de documentation s'ouvrent hors du cadre isolé."""
+    m = _HEAD_RE.search(html_bytes)
+    tag = b'<base target="_blank">'
+    if m is None:
+        return tag + html_bytes
+    return html_bytes[:m.end()] + tag + html_bytes[m.end():]
+
+
+@app.route("/api/reports/<report_id>/view")
+@requires_auth
+def api_report_view(report_id):
+    """HTML du rapport pour le cadre isolé (sans script, CSP dédiée)."""
+    err = _report_id_or_400(report_id)
+    if err:
+        return err
+    viewer, admin = _reports_viewer()
+    name = "report.html"
+    cluster = request.args.get("cluster")
+    if cluster:
+        if not _cd.NAME_RE.match(cluster):
+            return jsonify({"error": "invalid cluster name"}), 400
+        name = f"report-{cluster}.html"          # repli 0.1.0 : une page par cluster
+    data = _rstore.read_bytes(_state_dir(), report_id, name, viewer, admin)
+    if data is None:
+        return jsonify({"error": "no such report", "code": "report-not-found"}), 404
+    resp = Response(_with_base_target(data), mimetype="text/html")
+    resp.headers["Content-Type"] = "text/html; charset=utf-8"
+    return _report_html_headers(resp)
+
+
+@app.route("/api/reports/<report_id>/download/<filename>")
+@requires_auth
+def api_report_download(report_id, filename):
+    err = _report_id_or_400(report_id)
+    if err:
+        return err
+    if filename not in REPORT_TYPES:
+        return jsonify({"error": "no such file", "code": "report-not-found"}), 404
+    viewer, admin = _reports_viewer()
+    data = _rstore.read_bytes(_state_dir(), report_id, filename, viewer, admin)
+    if data is None:
+        return jsonify({"error": "no such report", "code": "report-not-found"}), 404
+    resp = Response(data)
+    resp.headers["Content-Type"] = REPORT_TYPES[filename]
+    resp.headers["Content-Disposition"] = f'attachment; filename="{_report_download_name(report_id, filename)}"'
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Cache-Control"] = "no-store"
+    if filename == "report.html":
+        _report_html_headers(resp)
+    return resp
+
+
+@app.route("/api/reports/<report_id>", methods=["DELETE"])
+@requires_auth
+@_rate_limit("20 per minute")
+def api_report_delete(report_id):
+    """Suppression définitive (administrateur), action `report-delete:<id>`."""
+    err = _report_id_or_400(report_id)
+    if err:
+        return err
+    meta = _rstore.get(_state_dir(), report_id, current_user() or "", True)
+    if meta is None:
+        return jsonify({"error": "no such report", "code": "report-not-found"}), 404
+    cmd = _audit_cmd("delete")
+    if cmd is None:
+        return jsonify({"error": f"{AUDIT_SCRIPT} not deployed"}), 503
+
+    def setup(run):
+        run.required_role = "admin"
+        run.result = {"report_id": report_id, "clusters": meta.get("clusters") or []}
+    run, err = _cli_action(meta.get("scope") or "", f"{REPORT_DELETE_PREFIX}{report_id}",
+                           cmd + ["--id", report_id], "harvester-audit", check_busy=False, setup=setup)
+    if err:
+        return err
+    return jsonify({"action_id": run.id, "report_id": report_id}), 202
 
 
 @app.route("/api/capi/<cluster>/cluster/<namespace>/<name>/scale", methods=["POST"])
