@@ -585,6 +585,32 @@ def cmd_repair_shim(args):
     return EXIT_OK
 
 
+def cmd_shim_guard(args):
+    """2.11.0 (point 330 B) : garde automatique de `kube-system/ingress-expose`.
+    `--dry-run --json` : le plan en lecture seule (la console le lit à chaque
+    tour) ; sans `--dry-run` : repose le service retiré par Harvester (CAPHV
+    v0.10.1, clusters CAPHV présents, hors mise à jour) ou retire celui de la
+    console quand le CAPHV installé est en v1.10.0 stable ou plus."""
+    if not args.dry_run and _refuse_during_uninstall(args, "providers"):
+        return EXIT_BLOCKED
+    kube, _, _ = kube_from(args)
+    desc = components_from(args.components)
+    wanted = (desc or {}).get("providers") or []
+    if args.dry_run and args.json:
+        try:
+            print(json.dumps(cs.shim_guard_plan(kube, wanted)))
+        except KubeError as e:
+            print(json.dumps({"action": None, "reason": "unreadable", "error": str(e)[:200]}))
+            return EXIT_FAIL
+        return EXIT_OK
+    try:
+        cs.shim_guard(kube, wanted, step, dry_run=args.dry_run)
+    except (RuntimeError, KubeError) as e:
+        step("compatibility", "error", str(e)[:300])
+        return EXIT_FAIL
+    return EXIT_OK
+
+
 # ---------------------------------------------------------------------------
 # 2.10.2 (point 331 B) : identités posées avant la 2.10.1
 # ---------------------------------------------------------------------------
@@ -4751,6 +4777,7 @@ def main(argv=None):
             ("status", cmd_status, ("components", "json")),
             ("install", cmd_install, ("components", "install")),
             ("repair-shim", cmd_repair_shim, ("components",)),
+            ("shim-guard", cmd_shim_guard, ("components", "dry", "json")),
             ("identity-check", cmd_identity_check, ("json", "optname")),
             ("identity-update", cmd_identity_update, ("dry", "optname")),
             ("cleanup-legacy", cmd_cleanup, ("dry",)),

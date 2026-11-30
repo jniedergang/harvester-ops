@@ -936,6 +936,8 @@ const CAPI = (() => {
       case 'capi-uninstall': return tr('capi.hist.kind.uninstall');
       case 'capi-cleanup-legacy': return tr('capi.hist.kind.cleanup');
       case 'capi-repair-shim': return tr('capi.hist.kind.repairShim');
+      case 'capi-shim-auto-repair': return tr('capi.hist.kind.shimAutoRepair');
+      case 'capi-shim-auto-remove': return tr('capi.hist.kind.shimAutoRemove');
       case 'capi-identity-update': return tr('capi.hist.kind.identityUpdate');
       case 'capi-bundle-build': return tr('capi.hist.kind.bundle');
       case 'capi-cluster-create': return tr('capi.hist.kind.create');

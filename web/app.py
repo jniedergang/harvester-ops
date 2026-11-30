@@ -24097,6 +24097,164 @@ def _start_capi_identity_check():
     threading.Thread(target=_capi_identity_startup_check, daemon=True, name="capi-identity-check").start()
 
 
+# ---------------------------------------------------------------------------
+# 2.11.0 (point 330 B) : garde automatique de kube-system/ingress-expose.
+# Harvester 1.9.x supprime le service de remplacement à chaque démarrage de
+# son contrôleur (rke2-traefik présent) ; CAPHV v0.10.1 échoue alors en
+# boucle. La console relit chaque cluster (`shim-guard --dry-run --json`,
+# lecture seule, kubeconfig de la console) et, si un geste est utile, lance
+# elle-même une action suivie : `capi-shim-auto-repair:<cluster>` (création
+# seule, gestionnaire harvester-ops, même manifeste que `repair-shim`,
+# jamais pendant une mise à jour de Harvester, seulement si des clusters
+# CAPHV existent) ou `capi-shim-auto-remove:<cluster>` (CAPHV v1.10.0 stable
+# ou plus : notre service sans statut le casserait). Interrupteur à chaud :
+# `capi: {auto_repair_shim: false}` dans config.yaml.
+# ---------------------------------------------------------------------------
+CAPI_SHIM_GUARD_POLL_S = 120
+CAPI_SHIM_GUARD_START_S = 90          # après le démarrage (contrôleurs qui reviennent)
+CAPI_SHIM_GUARD_BACKOFF_S = 600       # attente après un échec, doublée à chaque échec
+CAPI_SHIM_GUARD_BACKOFF_MAX_S = 6 * 3600
+CAPI_SHIM_GUARD_LABELS = {"repair": "capi-shim-auto-repair", "remove": "capi-shim-auto-remove"}
+
+
+def _capi_shim_guard_enabled():
+    cfg = load_config_ro().get("capi") or {}
+    return not (isinstance(cfg, dict) and cfg.get("auto_repair_shim") is False)
+
+
+class CapiShimGuard:
+    """Le fil de la garde. `tick()` : un passage sur les clusters déclarés ;
+    tout est injectable pour les tests. Un geste qui échoue n'est pas relancé
+    à chaque tour : attente doublée (CAPI_SHIM_GUARD_BACKOFF_S, puis 2x...
+    jusqu'à CAPI_SHIM_GUARD_BACKOFF_MAX_S) ; réussite = série effacée."""
+
+    _RUNNING = ("running", "pending", "queued", "starting")
+
+    def __init__(self, enabled=_capi_shim_guard_enabled, probe=None, launch=None, clock=time.monotonic,
+                 clusters=None):
+        self._enabled, self._clock = enabled, clock
+        self._probe = probe or self._probe_cluster
+        self._launch = launch or self._launch_guard
+        self._clusters = clusters or (lambda: [c.get("name") for c in load_config_ro().get("clusters", [])
+                                               if c.get("name")])
+        self.runs = {}          # cluster -> action lancée par ce fil
+        self.backoff = {}       # cluster -> {"failures", "next_at"}
+        self._stop = threading.Event()
+        self._thread = None
+
+    @staticmethod
+    def _probe_cluster(cluster, comp):
+        """Plan de la garde pour un cluster (lecture seule), ou None
+        (injoignable, outil absent, sortie illisible)."""
+        kc = _cluster_kubeconfig_path(cluster, purpose="capi-shim-guard", missing_ok=True)
+        if not kc or _cluster_reachable(kc) is False:
+            return None
+        cmd = _capi_cmd(kc, "shim-guard", cluster)
+        if not cmd:
+            return None
+        try:
+            proc = subprocess.run(cmd + ["--components", str(comp), "--dry-run", "--json"],
+                                  capture_output=True, text=True, timeout=90)
+            plan = json.loads(proc.stdout)
+        except (subprocess.TimeoutExpired, OSError, ValueError) as e:
+            log_watch.info("capi shim guard: %s not read (%s)", cluster, type(e).__name__)
+            return None
+        return plan if isinstance(plan, dict) else None
+
+    @staticmethod
+    def _launch_guard(cluster, comp, plan):
+        """L'action suivie de la garde, auteur `console`, kubeconfig de la
+        console (aucune personne derrière). (action, None) ou (None, refus)."""
+        kc = _cluster_kubeconfig_path(cluster, purpose="capi-shim-guard", missing_ok=True)
+        if not kc:
+            return None
+        label = f"{CAPI_SHIM_GUARD_LABELS[plan['action']]}:{cluster}"
+        run, err = _capi_launch(cluster, kc, "shim-guard", ["--components", str(comp)], label=label,
+                                cluster_user=None, capture=False)
+        if err is not None or run is None:
+            return None                     # geste en cours sur le cluster : au tour suivant
+        run.result = dict(run.result or {}, by="console", auto=True, plan=plan.get("action"),
+                          reason=plan.get("reason"))
+        log_watch.info("capi shim guard: %s on %s (%s, action %s)", plan["action"], cluster,
+                       plan.get("reason"), run.id)
+        return run
+
+    def _settle(self, cluster):
+        run = self.runs.get(cluster)
+        if run is None or getattr(run, "status", None) in self._RUNNING:
+            return run is None
+        self.runs.pop(cluster, None)
+        if run.status == "done":
+            self.backoff.pop(cluster, None)
+        else:
+            failures = int((self.backoff.get(cluster) or {}).get("failures") or 0) + 1
+            delay = min(CAPI_SHIM_GUARD_BACKOFF_S * 2 ** (failures - 1), CAPI_SHIM_GUARD_BACKOFF_MAX_S)
+            self.backoff[cluster] = {"failures": failures, "next_at": self._clock() + delay}
+            log_watch.warning("capi shim guard on %s failed (%d), next try in %d s", cluster, failures, delay)
+        return True
+
+    def tick(self):
+        """Rend [(cluster, geste)] lancés à ce tour."""
+        if not self._enabled():
+            return []
+        comp = _capi_components_dir()
+        if comp is None or _capi_script() is None:
+            return []
+        launched = []
+        for cluster in self._clusters():
+            if self._stop.is_set():
+                break
+            if not self._settle(cluster):
+                continue                    # la précédente n'est pas finie
+            wait = self.backoff.get(cluster)
+            if wait and self._clock() < wait["next_at"]:
+                continue
+            plan = self._probe(cluster, comp)
+            if not plan or plan.get("action") not in CAPI_SHIM_GUARD_LABELS:
+                continue
+            if not self._enabled():         # coupé pendant la lecture
+                break
+            run = self._launch(cluster, comp, plan)
+            if run:
+                if hasattr(run, "status"):
+                    self.runs[cluster] = run
+                launched.append((cluster, plan["action"]))
+        return launched
+
+    def _loop(self):
+        if self._stop.wait(CAPI_SHIM_GUARD_START_S):
+            return
+        while True:
+            try:
+                self.tick()
+            except Exception as e:           # noqa: BLE001 : le fil ne meurt pas
+                log_watch.warning("capi shim guard: %s", type(e).__name__)
+            if self._stop.wait(CAPI_SHIM_GUARD_POLL_S):
+                return
+
+    def start(self):
+        self._thread = threading.Thread(target=self._loop, daemon=True, name="capi-shim-guard")
+        self._thread.start()
+        return self._thread
+
+    def stop(self, timeout=10):
+        self._stop.set()
+        if self._thread is not None and self._thread is not threading.current_thread():
+            self._thread.join(timeout)
+
+
+CAPI_SHIM_GUARD = None
+
+
+def _start_capi_shim_guard():
+    """Lancé depuis le point d'entrée, jamais à l'import."""
+    global CAPI_SHIM_GUARD
+    if CAPI_SHIM_GUARD is None:
+        CAPI_SHIM_GUARD = CapiShimGuard()
+        CAPI_SHIM_GUARD.start()
+    return CAPI_SHIM_GUARD
+
+
 @app.route("/api/capi/<cluster>/cluster/<namespace>/<name>/scale", methods=["POST"])
 @requires_auth
 def api_capi_cluster_scale(cluster, namespace, name):
@@ -37122,6 +37280,8 @@ def _replication_shutdown(clock=time.monotonic, sleep=time.sleep, budget=None):
     start = clock()
     if REPLICATION_AUTO_PROTECT is not None:
         REPLICATION_AUTO_PROTECT.stop()          # plus aucun geste lancé par la console
+    if CAPI_SHIM_GUARD is not None:
+        CAPI_SHIM_GUARD.stop()                   # 2.11.0 : idem pour la garde d'ingress-expose
     sup = REPLICATION_FOLLOWER
     stopper = None
     if sup is not None:
@@ -42174,6 +42334,10 @@ if __name__ == "__main__":
         _start_capi_identity_check()             # 2.10.2 : identités CAPHV d'avant la 2.10.1 (relevé seul)
     except Exception as _e:                      # noqa: BLE001
         log.warning("capi identity check startup failed: %s", _e)
+    try:
+        _start_capi_shim_guard()                 # 2.11.0 (point 330 B) : ingress-expose reposé ou retiré
+    except Exception as _e:                      # noqa: BLE001
+        log.warning("capi shim guard startup failed: %s", _e)
     try:
         _tf_decl_startup_audit()
     except Exception as _e:                      # noqa: BLE001

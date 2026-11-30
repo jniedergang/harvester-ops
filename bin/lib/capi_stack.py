@@ -384,6 +384,128 @@ def _pose_shim(kube, vip):
         raise
 
 
+# ---------------------------------------------------------------------------
+# 2.11.0 (point 330 B) : garde automatique du service de remplacement
+# ---------------------------------------------------------------------------
+
+# Première version stable de CAPHV qui lit l'adresse sur le statut de
+# `ingress-expose` puis de `rke2-traefik` (PR harvester/cluster-api-provider-
+# harvester#276, issue harvester/harvester#11863). Notre service n'a pas
+# d'adresse dans son statut : il casse cette version tant qu'il existe.
+CAPHV_SHIM_FREE = (1, 10, 0)
+_SEMVER_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$")
+
+
+def _stable_version(v):
+    """(majeur, mineur, correctif) d'une version stable `vX.Y.Z`, None pour
+    une préversion (`-rc1`) ou une chaîne illisible."""
+    m = _SEMVER_RE.match(str(v or "").strip())
+    if not m or m.group(4):
+        return None
+    return tuple(int(x) for x in m.group(1, 2, 3))
+
+
+def caphv_reads_traefik(version):
+    """Vrai si le CAPHV installé (version stable) n'a plus besoin du service."""
+    v = _stable_version(version)
+    return v is not None and v >= CAPHV_SHIM_FREE
+
+
+def shim_guard_plan(kube, wanted=()):
+    """Ce que la garde automatique ferait sur ce cluster, en lecture seule :
+    {"action": "repair" | "remove" | None, "reason", "caphv", "vip",
+    "clusters"}.
+
+    - `remove` : CAPHV installé en v1.10.0 stable ou plus, et le service de
+      la console encore là (étiquette SHIM_LABEL, aucun autre gestionnaire).
+    - `repair` : `shim_drift` dit la pose possible (CAPHV du paquet qui porte
+      le contournement, service absent, VIP connue), au moins un cluster
+      CAPHV existe, et aucune mise à jour de Harvester n'est en cours.
+    Raisons sans action : `no-caphv`, `foreign`, `present`, `not-needed`,
+    `no-caphv-clusters`, `no-vip`, `upgrade-running`."""
+    import hv_upgrade
+    try:
+        states = [provider_state(p) for p in kube.list(K_CAPIPROVIDER)]
+    except KubeError:
+        states = []
+    caphv = next((s for s in states if (s["type"], s["name"]) == CAPHV), None)
+    out = {"action": None, "reason": "no-caphv", "caphv": (caphv or {}).get("version"), "vip": None,
+           "clusters": []}
+    if caphv is None:
+        return out
+    if caphv_reads_traefik(caphv["version"]):
+        svc = kube.get("services", SHIM_NS, SHIM_NAME, managed_fields=True)
+        ours = svc is not None and _labels(svc).get(SHIM_LABEL) == "caphv-ingress-expose"
+        if not ours:
+            out["reason"] = "not-needed"
+        elif _foreign_managers(svc):
+            out["reason"] = "foreign"
+        else:
+            out.update(action="remove", reason="caphv-reads-traefik")
+        return out
+    try:
+        found = kube.list(K_CLUSTER)
+    except KubeError:
+        found = []
+    d = shim_drift(kube, wanted, found, states)
+    out["vip"], out["clusters"] = d["vip"], d["clusters_at_risk"]
+    if d["foreign"]:
+        out["reason"] = "foreign"
+    elif d["present"]:
+        out["reason"] = "present"
+    elif not d["needed"]:
+        out["reason"] = "not-needed"
+    elif not d["clusters_at_risk"]:
+        out["reason"] = "no-caphv-clusters"
+    elif not d["vip"]:
+        out["reason"] = "no-vip"
+    elif hv_upgrade.running(kube.list(hv_upgrade.K_UPGRADE, hv_upgrade.NS)):
+        out["reason"] = "upgrade-running"
+    else:
+        out.update(action="repair", reason="removed-by-harvester")
+    return out
+
+
+def remove_shim(kube, step):
+    """Retire le service de remplacement de la console, relu juste avant :
+    seulement s'il porte notre étiquette et aucun autre gestionnaire (un
+    `ingress-expose` reposé par Harvester n'est jamais supprimé)."""
+    svc = kube.get("services", SHIM_NS, SHIM_NAME, managed_fields=True)
+    if svc is None or _labels(svc).get(SHIM_LABEL) != "caphv-ingress-expose":
+        step("compatibility", "done", "nothing to remove: kube-system/ingress-expose is not the console's")
+        return False
+    managers = _foreign_managers(svc)
+    if managers:
+        raise RuntimeError("ingress-expose-foreign: kube-system/ingress-expose is also managed by "
+                           + ", ".join(managers) + "; the console does not delete it")
+    try:
+        kube.delete("services", SHIM_NS, SHIM_NAME)
+    except KubeError as e:
+        if not _gone(e):
+            raise
+    step("compatibility", "done", "ingress-expose of the console removed: the installed CAPHV reads the "
+                                  "Harvester address on rke2-traefik")
+    return True
+
+
+def shim_guard(kube, wanted, step, dry_run=False):
+    """Garde automatique (action `capi-shim-auto-repair:` ou
+    `capi-shim-auto-remove:`) : relit le plan et l'applique. `dry_run` :
+    rien n'est écrit. Rend le plan relu."""
+    plan = shim_guard_plan(kube, wanted)
+    if dry_run or plan["action"] is None:
+        step("compatibility", "done", f"no change ({plan['reason']})" if plan["action"] is None
+             else f"would {plan['action']} kube-system/ingress-expose ({plan['reason']})")
+        return plan
+    if plan["action"] == "remove":
+        remove_shim(kube, step)
+        return plan
+    _pose_shim(kube, plan["vip"])               # refuse aussi une mise à jour démarrée entre-temps
+    step("compatibility", "done", f"ingress-expose recreated automatically after Harvester removed it "
+                                  f"(VIP {plan['vip']}); clusters served again: " + ", ".join(plan["clusters"]))
+    return plan
+
+
 def shim_manifest(vip):
     return {
         "apiVersion": "v1", "kind": "Service",
