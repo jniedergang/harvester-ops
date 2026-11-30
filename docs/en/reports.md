@@ -74,8 +74,12 @@ the check says **partial rights**, the report shows each refused list as a
 evaluable. Nothing the person cannot list appears in the report. A
 namespace filter is planned in harvester-reports itself.
 
-With the per-person OpenBao tokens of 2.10.0, the person's kubeconfig copies
-are made on tmpfs for the duration of the action, as for any other action.
+With OpenBao, OpenBao first judges the read with the person's token (2.10.0),
+then the audit gets the same shared kubeconfig copy as any reader: a 0600
+file on tmpfs, served up to the cache period, erased once no action holds it
+and when the console stops. `harvester-audit` receives its path through the
+mapping file named by `HARVESTER_OPS_SECRET_FILES`. Details:
+[secrets.md](secrets.md#cache-and-outages).
 
 Rules **MET-CPU-THROTTLE**, **MET-VCPU-DELAY** and **MET-RX-DROPS** need
 Prometheus. The console does not pass a Prometheus address in 2.11.0, so
@@ -130,7 +134,17 @@ object read): 6 minutes with the default.
 
 Thresholds of the rules: `<state>/reports-config.yaml`, in the format of
 harvester-reports (`--config`), read at each launch. An invalid file stops
-the audit before any read (`config_invalid`).
+the audit before any read (`config_invalid`). An unknown key is ignored and
+shown once as a note step (`config`) of the action, not as an error.
+
+## Known limits
+
+harvester-reports 0.2.0 runs `kubectl` with `PATH` and a temporary `HOME`
+only. A kubeconfig that uses an exec credential plugin needing other
+environment variables (cloud profile, token cache path...) cannot be
+audited, and `HTTPS_PROXY` / `NO_PROXY` are not passed: a cluster reached
+through a proxy cannot be audited either. The cluster is reported with a
+read error; the other clusters of the report are not affected.
 
 ## Error codes
 
@@ -193,7 +207,10 @@ harvester-audit delete --id ar-...
 The wheel is embedded in the package and pinned by its SHA-256 in
 `scripts/embedded-providers.env` (`HARVESTER_REPORTS_VERSION`,
 `HARVESTER_REPORTS_SHA256`) and in `web/requirements-embedded.txt` (the
-line with `--hash`). To move to a new version, change both, then run
+line with `--hash`), and checked again at run time against the two
+constants at the top of `bin/lib/audit_reports.py` (a wheel whose name or
+sum differs is never imported). To move to a new version, change all three,
+then run
 `./package.sh`: it downloads the wheel from the GitHub release (or takes
 `HARVESTER_REPORTS_WHEEL=<file>`), checks the sum and refuses to build on
 any mismatch. Nothing is downloaded when the console runs. See

@@ -412,8 +412,13 @@ A field holds either a value or a path (local, as before) or a reference
 library only) talks to OpenBao by AppRole, keeps the token in memory and
 retries network errors; `VAULT_*` and `BAO_*` from the environment are
 ignored. Values read are cached in memory (15 min); copies handed to
-`kubectl`, `ssh` and `tofu` are tmpfs files erased after the action. A tool
-launched by the console never logs in: it receives the working copies. The
+`kubectl`, `ssh` and `tofu` are tmpfs files (`$XDG_RUNTIME_DIR/hops-secrets`
+outside the container, `/tmp/hops-secrets` inside). A copy for one action is
+erased when it ends; a shared kubeconfig copy is served up to the cache
+period, then erased once no action holds it; all are erased when the console
+stops. A tool launched by the console never logs in: it receives the working
+copies through a mapping file `{reference: path}` named by
+`HARVESTER_OPS_SECRET_FILES`. The
 host agent `bin/harvester-secrets-agent.py` (root, one at a time, closed
 list of operations) deposits the `secret_id`, poses and upgrades B1, rotates
 keys and restores snapshots; the console asks it by

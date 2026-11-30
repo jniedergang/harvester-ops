@@ -151,7 +151,9 @@ GitHub release (`scripts/fetch-harvester-reports.sh`, HTTPS only, or
 `HARVESTER_REPORTS_WHEEL=<file>` for a copy you already have), checks the
 sum against the pin, and stops on any mismatch: nothing unverified is
 packaged. The image installs it with `pip --no-index --require-hashes` and
-fails to build if `import harvester_reports` fails. Outside the image,
+fails to build if `import harvester_reports` fails, when `web/vendor/` holds
+wheels. A package built with `SKIP_WHEELS=1` has an empty `web/vendor/`: the
+image then builds with a warning, and the Reports section is unavailable. Outside the image,
 `install.sh` copies the wheel to `/opt/harvester-ops/web/vendor/`, where
 the console finds it. There is nothing to install by hand and nothing is
 downloaded at run time. `harvester-audit` joins the scripts in

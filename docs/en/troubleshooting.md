@@ -1027,6 +1027,14 @@ default 60 s) before it is reported `read_timeout`. Lower
 at each launch), or leave that cluster out. `run_timeout_min` (30) stops
 the whole action.
 
+### A cluster behind a proxy or with an exec credential plugin is not read
+
+harvester-reports 0.2.0 runs `kubectl` with `PATH` and a temporary `HOME`
+only: `HTTPS_PROXY`, `NO_PROXY` and the variables an exec credential plugin
+needs are not passed, so that cluster ends with a read error. Use a
+kubeconfig with a token or a client certificate, reached without a proxy,
+for that cluster. See [Reports](reports.md#known-limits).
+
 ### The report frame is empty or shows a login page
 
 The frame loads `/api/reports/<id>/view` with the session of the page. A

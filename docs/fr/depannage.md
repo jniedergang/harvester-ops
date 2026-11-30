@@ -1073,6 +1073,15 @@ défaut de 60 s) avant d'être dit `read_timeout`. Baisser
 à chaque lancement), ou laisser ce cluster de côté. `run_timeout_min` (30)
 arrête toute l'action.
 
+### Un cluster derrière un proxy ou avec un greffon d'authentification n'est pas lu
+
+harvester-reports 0.2.0 lance `kubectl` avec `PATH` et un `HOME` temporaire
+seulement : `HTTPS_PROXY`, `NO_PROXY` et les variables dont un greffon
+d'authentification (exec credential plugin) a besoin ne sont pas transmis,
+ce cluster finit donc en erreur de lecture. Pour ce cluster, prendre un
+kubeconfig à jeton ou à certificat client, joint sans proxy. Voir
+[Rapports](rapports.md#limites-connues).
+
 ### Le cadre du rapport est vide ou montre une page de connexion
 
 Le cadre charge `/api/reports/<id>/view` avec la session de la page. Un

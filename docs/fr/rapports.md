@@ -77,9 +77,13 @@ les règles qui en dépendent comme non évaluables. Rien de ce que la personne
 ne peut pas lister n'apparaît dans le rapport. Un filtre par namespace est
 prévu dans harvester-reports lui-même.
 
-Avec les jetons OpenBao par personne de la 2.10.0, les copies du kubeconfig
-de la personne sont faites sur tmpfs le temps de l'action, comme pour toute
-autre action.
+Avec OpenBao, la lecture est d'abord jugée par OpenBao avec le jeton de la
+personne (2.10.0), puis l'audit reçoit la même copie partagée du kubeconfig
+que tout lecteur : un fichier 0600 sur tmpfs, servi au plus la durée du
+cache, effacé dès qu'aucune action ne le tient et à l'arrêt de la console.
+`harvester-audit` en reçoit le chemin par le fichier de correspondance nommé
+par `HARVESTER_OPS_SECRET_FILES`. Détails :
+[secrets.md](secrets.md#cache-et-pannes).
 
 Les règles **MET-CPU-THROTTLE**, **MET-VCPU-DELAY** et **MET-RX-DROPS**
 demandent Prometheus. La console ne passe pas d'adresse Prometheus en 2.11.0 :
@@ -136,7 +140,19 @@ accepte les connexions mais ne répond jamais coûte jusqu'à six fois
 
 Seuils des règles : `<état>/reports-config.yaml`, au format de
 harvester-reports (`--config`), relu à chaque lancement. Un fichier invalide
-arrête l'audit avant toute lecture (`config_invalid`).
+arrête l'audit avant toute lecture (`config_invalid`). Une clé inconnue est
+ignorée et montrée une fois comme une étape de note (`config`) de l'action,
+pas comme une erreur.
+
+## Limites connues
+
+harvester-reports 0.2.0 lance `kubectl` avec `PATH` et un `HOME` temporaire
+seulement. Un kubeconfig qui passe par un greffon d'authentification (exec
+credential plugin) demandant d'autres variables d'environnement (profil de
+nuage, chemin d'un cache de jetons...) ne peut pas être audité, et
+`HTTPS_PROXY` / `NO_PROXY` ne sont pas transmis : un cluster joint par un
+proxy ne peut pas l'être non plus. Le cluster est dit en erreur de lecture ;
+les autres clusters du rapport n'en sont pas touchés.
 
 ## Codes d'erreur
 
@@ -200,8 +216,10 @@ harvester-audit delete --id ar-...
 La roue est embarquée dans le paquet et épinglée par sa somme SHA-256 dans
 `scripts/embedded-providers.env` (`HARVESTER_REPORTS_VERSION`,
 `HARVESTER_REPORTS_SHA256`) et dans `web/requirements-embedded.txt` (la
-ligne avec `--hash`). Pour passer à une nouvelle version, changer les deux,
-puis lancer `./package.sh` : il télécharge la roue depuis la release GitHub
+ligne avec `--hash`), et revérifiée à l'exécution contre les deux
+constantes en tête de `bin/lib/audit_reports.py` (une roue dont le nom ou la
+somme diffère n'est jamais importée). Pour passer à une nouvelle version,
+changer les trois, puis lancer `./package.sh` : il télécharge la roue depuis la release GitHub
 (ou prend `HARVESTER_REPORTS_WHEEL=<fichier>`), vérifie la somme et refuse
 de construire au moindre écart. Rien n'est téléchargé quand la console
 tourne. Voir [Installation](installation.md).

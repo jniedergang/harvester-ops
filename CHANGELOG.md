@@ -55,8 +55,9 @@ This file summarises each minor release; per-patch detail lives in `git log`.
   pinned in `scripts/embedded-providers.env`, fetched by
   `scripts/fetch-harvester-reports.sh` during `package.sh` (HTTPS only, or
   `HARVESTER_REPORTS_WHEEL=<file>`), refused on any mismatch, installed in
-  the image with `pip --no-index --require-hashes` (the build fails if the
-  import fails). `make vendor-reports` fills `web/vendor/` for development.
+  the image with `pip --no-index --require-hashes` (when `web/vendor/` holds
+  wheels the build fails if the import fails; a package built with
+  `SKIP_WHEELS=1` builds with a warning and without Reports). `make vendor-reports` fills `web/vendor/` for development.
 - **The console recreates the CAPHV `ingress-expose` stand-in by itself**
   (decision 330 B). Harvester 1.9.x deletes it each time its controller
   starts under Traefik. A background guard (90 s after start, then every
@@ -96,6 +97,9 @@ This file summarises each minor release; per-patch detail lives in `git log`.
   value is now a dash with an empty bar.
 - `harvester-audit --failed NAME=CODE` was silently ignored with `--bundle`
   and for a name not given by `--cluster`; it is now refused (usage error).
+- An unknown key of `reports-config.yaml` (a Python `UserWarning` of
+  harvester-reports 0.2.0) is shown once as a note step, without the file
+  path, instead of a raw warning on stderr.
 - `harvester-audit run --out DIR` read every cluster, then stopped on a
   Python traceback when `DIR` could not be written (seen in the image, where
   the tool runs as another user); it is now checked before any read.
@@ -127,7 +131,13 @@ This file summarises each minor release; per-patch detail lives in `git log`.
   (roles, 404 for others, cancel by the author, concurrency, CSP of `/view`
   and downloads), wheel fetch (right and wrong pin, redirect to http, local
   override, pruning), shim guard (busy sources, re-check before launch,
-  kill-switch values, backoff, no-CAPHV cache, uid kept, foreign manager).
+  kill-switch values, backoff, no-CAPHV cache, uid kept, foreign manager;
+  final review: a running creation, deletion or plan no longer holds the
+  guard back, the cluster lock note read with `pread` and never tried by the
+  console or the tool, stale uninstall note, unreadable `/proc/locks`,
+  repair with the provider and no child cluster), wheel checked at run time
+  (version and sum, runtime override checked too, build variable not read,
+  loud development override), unknown config keys shown as a note.
   Each guard was also checked by a deliberate mutation of the code.
 - E2E: Reports list, launch window, report page and frame, delete for
   administrators only, unknown report, usage gauges without live metrics.
@@ -138,7 +148,10 @@ This file summarises each minor release; per-patch detail lives in `git log`.
 Bench of 30/11/2026: harv1 (Harvester 1.9.1, CAPHV v0.10.1), harvlab2
 (1.9.0, nested on node2), a console instance of its own (free port, own
 state), harvester-reports 0.2.0 from the LOCAL wheel (sha256 equal to the
-pin; the GitHub release is not published yet).
+pin), published afterwards on GitHub.
+- **Published wheel**: the GitHub release asset of harvester-reports 0.2.0
+  was downloaded and its sha256 equals the pin
+  (`pytest tests/api/test_reports_vendor_2110.py --live -k published`).
 - **R1** Report of harv1 by a local administrator: 17 VMs, 23 findings,
   counters per rule equal to a manual `audit()` with the same kubeconfig,
   and to harvester-reports 0.1.0 (same VMs, findings and counters).
@@ -187,12 +200,18 @@ pin; the GitHub release is not published yet).
   lock of harv1: two passes skipped, recreated at the first pass after the
   release. `Kube.delete(uid=)` on a bench ConfigMap: wrong uid refused with
   Conflict and the object kept, right uid deleted. Child cluster deleted
-  afterwards.
+  afterwards. This check ran on a development console with the rules of
+  that day: the guard stood down during the creation and needed a CAPHV
+  child cluster. The final rules (guard on during a creation, provider
+  enough, decision 361 B) are covered by tests only, see Not verified.
 
 ### Not verified
-- The **published** wheel: its GitHub asset hash must equal the pin at
-  release (`pytest tests/api/test_reports_vendor_2110.py --live -k
-  published`); until then `package.sh` needs `HARVESTER_REPORTS_WHEEL`.
+- The guard with its final rules on a real cluster: a Cluster API creation
+  running while Harvester's controller restarts (the guard now recreates the
+  stand-in during the creation), and a repair with the CAPHV provider
+  installed but no child cluster yet (decision 361 B).
+- The guard inside the container image: the 330 B check ran on a
+  development console started from the worktree.
 - The Rancher half of R4 (a Rancher user reader of a project, the Rancher
   proxy, `guestosinfo` through it): `rancher-manager` was off and no VM ran
   on harv1. The Rancher session in the report frame was not tried either.
@@ -201,6 +220,18 @@ pin; the GitHub release is not published yet).
 - Automatic removal of the stand-in with CAPHV v1.10.0 (not released).
 - A fleet of hundreds of live VMs, Rancher behind Active Directory or SAML,
   a Harvester 1.8 cluster: no such bench.
+
+### Known limits
+- harvester-reports 0.2.0 runs `kubectl` with `PATH` and a temporary `HOME`
+  only: kubeconfigs that use an exec credential plugin needing other
+  environment variables, and clusters reached through `HTTPS_PROXY`, cannot
+  be audited (that cluster ends with a read error).
+
+### Release condition
+- The GitHub asset of harvester-reports 0.2.0 must be exactly the pinned
+  local wheel (sha256 `a6e979b17749d2f6f6272b657befeef7362f3dea6eabe9a3ec8bc1362de1017d`);
+  otherwise re-pin, rebuild and re-verify. Met on 30/11/2026 (asset
+  downloaded, sum equal to the pin).
 
 ## [2.10.2] - 2026-11-28 - CAPHV identities updated by the console
 

@@ -434,9 +434,14 @@ soit une référence `openbao:<class>/<path>#<field>`.
 OpenBao par AppRole, garde le jeton en mémoire et retente les erreurs
 réseau ; `VAULT_*` et `BAO_*` de l'environnement sont ignorées. Les valeurs
 lues sont gardées en cache en mémoire (15 min) ; les copies remises à
-`kubectl`, `ssh` et `tofu` sont des fichiers tmpfs effacés après l'action.
+`kubectl`, `ssh` et `tofu` sont des fichiers tmpfs
+(`$XDG_RUNTIME_DIR/hops-secrets` hors du conteneur, `/tmp/hops-secrets`
+dedans). Une copie propre à une action est effacée à sa fin ; une copie de
+kubeconfig partagée est servie au plus la durée du cache, puis effacée dès
+qu'aucune action ne la tient ; toutes sont effacées à l'arrêt de la console.
 Un outil lancé par la console ne se connecte jamais : il reçoit les copies
-de travail. L'agent de l'hôte `bin/harvester-secrets-agent.py` (root, un à
+de travail par un fichier de correspondance `{référence: chemin}` nommé par
+`HARVESTER_OPS_SECRET_FILES`. L'agent de l'hôte `bin/harvester-secrets-agent.py` (root, un à
 la fois, liste fermée d'opérations) dépose le `secret_id`, pose et met à
 jour B1, fait tourner les clés et restaure les instantanés ; la console le
 sollicite par `<state>/secrets-agent/request.json`. Détails :

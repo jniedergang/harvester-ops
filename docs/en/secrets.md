@@ -154,7 +154,15 @@ outage** must have passed.
 
 Values read from OpenBao are kept in memory for 15 minutes (1 to 120). Never
 on disk: working copies handed to `kubectl`, `ssh` or `tofu` are 0600 files
-on tmpfs (`/tmp/hops-secrets` in the container), erased after the action.
+on tmpfs, in `$XDG_RUNTIME_DIR/hops-secrets` when the console runs outside
+the container and `/tmp/hops-secrets` inside it (the container mounts
+`/tmp` as tmpfs). A copy used for one action only is erased when that action
+ends. A kubeconfig copy is shared between readers and served up to the cache
+period; once retired (cache period over, or cache emptied) it is erased as
+soon as no action or request still holds it (12 hours at the latest). Every
+copy is erased when the console stops. A tool launched by the console gets
+the paths of its copies through a mapping file `{reference: path}` named by
+`HARVESTER_OPS_SECRET_FILES`, erased when the tool ends.
 
 | What happens | What you see |
 |---|---|

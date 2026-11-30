@@ -152,7 +152,10 @@ release GitHub (`scripts/fetch-harvester-reports.sh`, HTTPS seulement, ou
 `HARVESTER_REPORTS_WHEEL=<fichier>` pour une copie déjà en main), vérifie la
 somme contre l'épingle et s'arrête au moindre écart : rien de non vérifié
 n'est empaqueté. L'image l'installe par `pip --no-index --require-hashes`
-et refuse de se construire si `import harvester_reports` échoue. Hors image,
+et refuse de se construire si `import harvester_reports` échoue, quand
+`web/vendor/` porte des roues. Un paquet construit avec `SKIP_WHEELS=1` a un
+`web/vendor/` vide : l'image se construit alors avec un avertissement, et la
+section Rapports reste indisponible. Hors image,
 `install.sh` copie la roue dans `/opt/harvester-ops/web/vendor/`, où la
 console la trouve. Rien à installer à la main, rien de téléchargé à
 l'exécution. `harvester-audit` rejoint les scripts dans `/usr/local/bin`.
