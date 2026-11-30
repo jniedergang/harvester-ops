@@ -110,6 +110,9 @@ def settings(state):
 
 
 def _clean_parts(d, now=None):
+    """Sous le verrou : `.part` de plus d'une heure, et tout `.del` (reste
+    d'une suppression interrompue : le renommage et l'effacement se font
+    sous ce même verrou, revue 2.11.0 M-12)."""
     now = time.time() if now is None else now
     for p in d.glob(".ar-*.part"):
         try:
@@ -117,6 +120,21 @@ def _clean_parts(d, now=None):
                 shutil.rmtree(p, ignore_errors=True)
         except OSError:
             pass
+    for p in d.glob(".ar-*.del"):
+        if not p.is_symlink():
+            shutil.rmtree(p, ignore_errors=True)
+        else:
+            try:
+                p.unlink()
+            except OSError:
+                pass
+
+
+def exists(state, report_id):
+    """Vrai si l'id est déjà employé (rapport rangé ou en cours de rangement)."""
+    d = root(state)
+    return ID_RE.match(report_id or "") is not None and (
+        os.path.lexists(d / report_id) or os.path.lexists(d / f".{report_id}.part"))
 
 
 def save(state, report_id, files, meta, now=None):
@@ -186,23 +204,61 @@ def _all(state):
     return out
 
 
-def apply_retention(state, conf=None):
-    """Garde `retention_per_scope` rapports par portée, puis `max_reports`
-    au total ; le plus ancien part d'abord. Rend les ids retirés."""
+def _evictable(keep, new):
+    """Rapports que le plafond global peut retirer pour faire place à `new`
+    (méta du rapport qui vient d'être rangé, ou None) : jamais `new` ; pour
+    l'audit d'une personne qui n'est pas administratrice, seulement les
+    siens (revue 2.11.0 I-3 : un lecteur ne fait jamais disparaître les
+    rapports d'autrui) ; sinon tous."""
+    new_id = (new or {}).get("id")
+    pool = [m for m in keep if m["id"] != new_id]
+    if new and new.get("role") != "admin":
+        pool = [m for m in pool if m.get("author") == new.get("author")]
+    return pool
+
+
+def apply_retention(state, conf=None, new=None):
+    """Garde `retention_per_scope` rapports par (auteur, portée), puis
+    `max_reports` au total : le plafond retire d'abord chez l'auteur le plus
+    prolifique (à égalité, le rapport le plus ancien), jamais `new`, et pour
+    l'audit d'un lecteur seulement ses propres rapports (au-delà du plafond
+    s'il n'a rien d'autre, signalé au journal). Le plus ancien part d'abord.
+    La suppression explicite reste à l'administrateur (`delete`). Rend les
+    ids retirés."""
     conf = conf or settings(state)
     removed = []
     with locked(state) as d:
+        _clean_parts(d)
         metas = _all(state)                     # plus récent d'abord
+        # le rapport qui vient d'être rangé compte en premier : même seconde
+        # de création que les précédents, il ne doit pas en garder un de trop
+        metas.sort(key=lambda m: m["id"] != (new or {}).get("id"))
         per = {}
         keep = []
         for m in metas:
-            n = per.get(m.get("scope_id"), 0)
-            if n >= conf["retention_per_scope"]:
+            key = (m.get("author"), m.get("scope_id"))
+            n = per.get(key, 0)
+            if n >= conf["retention_per_scope"] and m["id"] != (new or {}).get("id"):
                 removed.append(m["id"])
             else:
-                per[m.get("scope_id")] = n + 1
+                per[key] = n + 1
                 keep.append(m)
-        removed += [m["id"] for m in keep[conf["max_reports"]:]]
+        while len(keep) > conf["max_reports"]:
+            pool = _evictable(keep, new)
+            if not pool:
+                log.warning("%d reports kept, over the limit of %d: the audit of %s removes none of "
+                            "another person's reports", len(keep), conf["max_reports"], (new or {}).get("author"))
+                break
+            counts = {}
+            for m in pool:
+                counts[m.get("author")] = counts.get(m.get("author"), 0) + 1
+            oldest = {}
+            for m in reversed(pool):            # plus ancien d'abord
+                oldest.setdefault(m.get("author"), m)
+            author = max(counts, key=lambda a: (counts[a], keep.index(oldest[a])))   # keep : récent d'abord
+            victim = oldest[author]
+            keep.remove(victim)
+            removed.append(victim["id"])
         for rid in removed:
             _remove(d, rid)
     return removed

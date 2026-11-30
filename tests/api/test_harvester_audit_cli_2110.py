@@ -28,7 +28,9 @@ import json, os, sys
 LOG = "@LOG@"
 argv = sys.argv[1:]
 with open(LOG, "a") as f:
-    f.write(json.dumps({"argv": argv, "KUBECONFIG": os.environ.get("KUBECONFIG")}) + "\n")
+    f.write(json.dumps({"argv": argv, "KUBECONFIG": os.environ.get("KUBECONFIG"), "HOME": os.environ.get("HOME"),
+                        "home_mode": oct(os.stat(os.environ["HOME"]).st_mode & 0o777)
+                        if os.path.isdir(os.environ.get("HOME") or "") else None}) + "\n")
 if "--kubeconfig" not in argv:
     sys.exit(9)
 kc = json.load(open(argv[argv.index("--kubeconfig") + 1]))
@@ -243,3 +245,97 @@ def test_retention_applied_after_store(env, tmp_path, listener):
     for _ in range(3):
         run(env, "run", "--cluster", "h1", "--kubeconfig", a)
     assert len(json.loads(run(env, "list", "--json")[1])["reports"]) == 2
+
+
+# ---------------------------------------------------------------------------
+# Revue 2.11.0
+# ---------------------------------------------------------------------------
+def test_retention_counts_per_author(env, tmp_path, listener):
+    """I-3 : la rétention compte par (auteur, portée) ; les audits de bob ne
+    retirent pas ceux d'alice."""
+    state = Path(env["HARVESTER_OPS_STATE_DIR"])
+    (state / "reports-settings.json").write_text(json.dumps({"retention_per_scope": 2}))
+    a = kcfile(tmp_path, "a", listener)
+    for who in ("alice", "alice", "bob", "bob", "bob"):
+        run(env, "run", "--cluster", "h1", "--kubeconfig", a, "--author", who, "--role", "viewer")
+    metas = json.loads(run(env, "list", "--json")[1])["reports"]
+    assert sorted(m["author"] for m in metas) == ["alice", "alice", "bob", "bob"]
+
+
+def test_cli_author_is_marked_as_cli(env, tmp_path, listener):
+    """M-5 : sans --author, l'auteur est `cli:<compte>` (jamais confondu avec
+    un compte de la console du même nom)."""
+    e = dict(env, USER="alice")
+    _, out, _ = run(e, "run", "--cluster", "h1", "--kubeconfig", kcfile(tmp_path, "a", listener))
+    rid = json.loads(out)["report_id"]
+    meta = json.loads((Path(env["HARVESTER_OPS_STATE_DIR"]) / "reports" / rid / "meta.json").read_text())
+    assert meta["author"] == "cli:alice"
+
+
+def test_kubectl_home_is_private_per_run_under_the_state_dir(env, tmp_path, listener):
+    """M-6 : HOME (cache de kubectl) privé à chaque lancement, sous
+    `--state-dir`, effacé à la fin."""
+    other = tmp_path / "other-state"
+    a = kcfile(tmp_path, "a", listener)
+    for _ in range(2):
+        assert run(env, "check", "--cluster", "h1", "--kubeconfig", a, "--json", f"--state-dir={other}")[0] == 0
+    homes = {c["HOME"] for c in kubectl_calls(env)}
+    assert len(homes) == 2
+    for h in homes:
+        assert Path(h).parent == other and not Path(h).exists()
+    assert {c["home_mode"] for c in kubectl_calls(env)} == {"0o700"}
+
+
+def test_reused_report_id_refused(env, tmp_path, listener):
+    """M-12 : un `--report-id` déjà employé est refusé avant toute lecture,
+    avec un message clair (pas de trace Python)."""
+    log = tmp_path / "lib.log"
+    a = kcfile(tmp_path, "a", listener, log=str(log))
+    assert run(env, "run", "--cluster", "h1", "--kubeconfig", a, "--report-id", "ar-0123456789ab")[0] == 0
+    rc, out, err = run(env, "run", "--cluster", "h1", "--kubeconfig", a, "--report-id", "ar-0123456789ab")
+    assert rc == 2 and "Traceback" not in err and "ar-0123456789ab is already used" in err
+    assert len(log.read_text().splitlines()) == 1             # rien relu
+
+
+@pytest.mark.parametrize("where", ["combine", "render"])
+def test_combine_or_render_crash_is_reported_and_clusters_kept(env, tmp_path, listener, where):
+    """I-4 : une exception de from_dict, merge ou render_* devient l'étape
+    en erreur `audit_crashed` (type seul) ; les clusters lus sont quand même
+    rangés (rendu de secours de la console)."""
+    shim = tmp_path / "shim"
+    shim.mkdir()
+    (shim / "sitecustomize.py").write_text(
+        "import harvester_reports as h\n"
+        + ("h.merge = lambda r: (_ for _ in ()).throw(KeyError('/secret/kc token-abc'))\n" if where == "combine" else
+           "h.render_html = lambda r: (_ for _ in ()).throw(TypeError('/secret/kc token-abc'))\n"))
+    e = dict(env, PYTHONPATH=f"{shim}:{env['PYTHONPATH']}")
+    a = kcfile(tmp_path, "a", listener, vms=3)
+    rc, out, err = run(e, "run", "--cluster", "h1", "--kubeconfig", a, "--cluster", "h2",
+                       "--failed", "h2=kubeconfig_unavailable")
+    assert rc == 3, err
+    exc = "KeyError" if where == "combine" else "TypeError"
+    assert f"|error|audit_crashed: {exc}" in err and "token-abc" not in err and "/secret" not in err
+    assert "Traceback" not in err
+    doc = json.loads(out)
+    rid = doc["report_id"]
+    assert [c["name"] for c in doc["summary"]["clusters"]] == ["h1", "h2"] and doc["summary"]["total"]["vms"] == 3
+    d = Path(env["HARVESTER_OPS_STATE_DIR"]) / "reports" / rid
+    meta = json.loads((d / "meta.json").read_text())
+    assert meta["degraded"] == "audit_crashed"
+    assert "h1" in (d / "report.html").read_text() and "<script" not in (d / "report.html").read_text().lower()
+    assert (d / "vms.csv").read_text().splitlines()[0].startswith("cluster,")
+    assert len((d / "vms.csv").read_text().splitlines()) == 4
+
+
+def test_fallback_render_failure_stores_nothing(env, tmp_path, listener):
+    shim = tmp_path / "shim"
+    shim.mkdir()
+    (shim / "sitecustomize.py").write_text(
+        "import harvester_reports as h, audit_reports as ar\n"
+        "h.merge = lambda r: (_ for _ in ()).throw(KeyError('x'))\n"
+        "ar.fallback_render = lambda c: (_ for _ in ()).throw(ValueError('y'))\n")
+    e = dict(env, PYTHONPATH=f"{shim}:{ROOT / 'bin' / 'lib'}:{env['PYTHONPATH']}")
+    rc, out, err = run(e, "run", "--cluster", "h1", "--kubeconfig", kcfile(tmp_path, "a", listener))
+    assert rc == 1 and "audit_crashed: KeyError" in err and "Traceback" not in err
+    assert not list((Path(env["HARVESTER_OPS_STATE_DIR"]) / "reports").glob("ar-*")) \
+        if (Path(env["HARVESTER_OPS_STATE_DIR"]) / "reports").exists() else True

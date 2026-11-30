@@ -27,6 +27,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -102,8 +103,22 @@ def _state(args):
     return Path(os.path.abspath(sd)) if sd else cluster_decl.state_dir()
 
 
+_KUBE_HOME = []          # HOME privé de kubectl pour ce lancement (revue 2.11.0 M-6)
+
+
+def _private_home(args):
+    """Répertoire privé (0700) de ce lancement, sous HARVESTER_OPS_WORK_DIR
+    ou le répertoire d'état (`--state-dir` compris) ; effacé par main()."""
+    base = Path(os.environ.get("HARVESTER_OPS_WORK_DIR") or _state(args))
+    base.mkdir(parents=True, exist_ok=True, mode=0o700)
+    home = tempfile.mkdtemp(prefix=".audit-kube-", dir=str(base))
+    os.chmod(home, 0o700)
+    _KUBE_HOME[:] = [home]
+    return home
+
+
 def _kubectl_env():
-    home = Path(os.environ.get("HARVESTER_OPS_WORK_DIR") or cluster_decl.state_dir()) / ".audit-kube"
+    home = _KUBE_HOME[0] if _KUBE_HOME else tempfile.gettempdir()
     return {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home), "LANG": "C.UTF-8"}
 
 
@@ -238,6 +253,9 @@ def cmd_run(args):
         raise SystemExit("--no-store needs --out")
     if args.report_id and not rs.ID_RE.match(args.report_id):
         raise SystemExit("invalid --report-id")
+    if args.report_id and not args.no_store and rs.exists(_state(args), args.report_id):
+        # revue 2.11.0 M-12 : refusé avant toute lecture, sans trace
+        raise SystemExit(f"report id {args.report_id} is already used")
     ok, version, mode = ar.available()
     if not ok:
         step("audit", "error", "harvester-reports is not installed")
@@ -253,21 +271,21 @@ def cmd_run(args):
     except ar.ConfigInvalid as e:
         step("audit", "error", f"config_invalid: {e}")
         return EXIT_NONE
-    step("merge", "running", f"{len(results)} clusters")
-    result = ar.combine(results)
-    step("merge", "done", "")
-    step("render", "running", "")
-    files = ar.render(result)
+    result, files, degraded = _combine_and_render(results)
+    if result is None:
+        return EXIT_NONE
     summ = ar.summary(result)
     step("render", "done", f"{summ['total']['vms']} VMs")
     scope, scope_id = rs.scope_of(names)
     rid = args.report_id or rs.new_id()
-    meta = {"created_at": result.get("generated_at") or "", "author": args.author or os.environ.get("USER") or "cli",
+    meta = {"created_at": result.get("generated_at") or "", "author": args.author or _cli_author(),
             "role": args.role or "admin", "mode": args.mode or "cli", "clusters": names, "scope": scope,
             "scope_id": scope_id, "guest": not args.no_guest, "label": (args.label or "")[:80],
             "summary": summ, "action_id": args.id or None, "tool_version": summ["tool_version"] or version or "",
             "library_mode": mode, "schema_version": ar.SCHEMA_VERSION,
             "source": "bundle" if args.bundle else "live", "identities": {}}
+    if degraded:
+        meta["degraded"] = degraded
     for pair in args.identity or []:
         n, _, who = pair.partition("=")
         if n in names:
@@ -284,14 +302,55 @@ def cmd_run(args):
         except rs.ReportTooLarge:
             step("store", "error", "report_too_large: the report is over 64 MiB and was not stored")
             return EXIT_NONE
-        removed = rs.apply_retention(state, conf)
+        except FileExistsError:
+            step("store", "error", f"report id {rid} is already used: nothing stored")
+            return EXIT_USAGE
+        removed = rs.apply_retention(state, conf, rs.get(state, rid, None, True))
         step("store", "done", rid + (f"; {len(removed)} older reports removed" if removed else ""))
-    print(json.dumps({"report_id": None if args.no_store else rid, "summary": summ}))
+    print(json.dumps({"report_id": None if args.no_store else rid, "summary": summ,
+                      **({"degraded": degraded} if degraded else {})}))
     if summ["total"]["vms"] == 0 and all(c["state"] == "error" for c in summ["clusters"]):
         return EXIT_NONE
-    if summ["total"]["errors"]:
+    if summ["total"]["errors"] or degraded:
         return EXIT_PARTIAL
     return EXIT_OK
+
+
+def _combine_and_render(results):
+    """Fusion et rendu par la bibliothèque ; toute exception (from_dict,
+    merge, render_*) devient l'étape en erreur `audit_crashed` avec le seul
+    type (revue 2.11.0 I-4), puis les clusters lus sont rendus par la console
+    (`fallback_render`). Rend (rapport, fichiers, None | "audit_crashed"),
+    ou (None, None, None) si même le rendu de secours échoue."""
+    sid = "merge"
+    try:
+        step("merge", "running", f"{len(results)} clusters")
+        result = ar.combine(results)
+        step("merge", "done", "")
+        sid = "render"
+        step("render", "running", "")
+        return result, ar.render(result), None
+    except Exception as e:                      # noqa: BLE001 : jamais de trace, jamais le message
+        step(sid, "error", f"audit_crashed: {type(e).__name__}")
+    try:
+        result, files = ar.fallback_render(results)
+    except Exception as e:                      # noqa: BLE001
+        step("store", "error", f"audit_crashed: the clusters read could not be stored ({type(e).__name__})")
+        return None, None, None
+    return result, files, "audit_crashed"
+
+
+def _cli_author():
+    """Auteur d'un audit lancé en ligne de commande (revue 2.11.0 M-5) :
+    `cli:<compte>`, jamais confondu avec un compte de la console."""
+    user = os.environ.get("USER") or os.environ.get("LOGNAME")
+    if not user:
+        try:
+            import pwd
+            user = pwd.getpwuid(os.getuid()).pw_name
+        except (ImportError, KeyError):
+            user = str(os.getuid())
+    return f"cli:{user}"
 
 
 # ---------------------------------------------------------------------------
@@ -396,12 +455,17 @@ def main(argv=None):
     except SystemExit as e:
         return EXIT_USAGE if e.code else EXIT_OK
     try:
+        if args.cmd in ("check", "run"):
+            _private_home(args)
         return args.fn(args)
     except SystemExit as e:
         if isinstance(e.code, str):
             print(e.code, file=sys.stderr)
             return EXIT_USAGE
         raise
+    finally:
+        if _KUBE_HOME:
+            shutil.rmtree(_KUBE_HOME.pop(), ignore_errors=True)
 
 
 if __name__ == "__main__":

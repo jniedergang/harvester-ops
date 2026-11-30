@@ -8,12 +8,21 @@ report.json de 0.1.0), ClusterAudit, HarvesterReportsError > SourceError,
 ConfigError ; progress(step, message) avec read, model, metrics, rules, done ;
 erreurs partielles {"code", "message", "kind"?, "target"?} aux codes stables.
 
+Strict comme la roue 0.2.0 publiée (revue 2.11.0 I-4/M-8, relu dans
+harvester_reports/api.py et errors.py du dépôt de la bibliothèque, commit
+« Release 0.2.0 ») : `code` d'une exception facultatif (None le plus souvent),
+kubeconfig absent = ConfigError, `from_dict` qui valide le catalogue des
+règles (id, severity, title) et normalise les erreurs, ConfigError
+« malformed report » pour tout TypeError, KeyError, ValueError.
+
 Le scénario d'un cluster est lu dans le kubeconfig (ou le paquet) remis : un
 objet JSON {"fake": {...}} ; tout autre contenu donne deux VMs saines.
     vms        : nombre de VMs (défaut 2)
     findings   : [[règle, sévérité, cible, détail], ...]
     errors     : [{"code", "message", "kind"?, "target"?}, ...]
     raise      : "SourceError" | "HarvesterReportsError" | "RuntimeError" | "ConfigError"
+    raise_code : code porté par l'exception (comme sources/live.py de la 0.2.0 ;
+                 sans lui, aucun code, comme api.py pour un paquet illisible)
     version    : version de Harvester (défaut v1.9.1)
     sleep      : secondes d'attente pendant la lecture (annulation, délai)
     log        : fichier où ajouter une ligne JSON par appel (arguments vus)
@@ -109,15 +118,35 @@ class AuditResult:
         if not isinstance(v, int) or isinstance(v, bool) or v != SCHEMA_VERSION:
             raise ConfigError("unsupported report schema_version %r (this version reads %d)" % (v, SCHEMA_VERSION))
         try:
+            rules = [_validate_rule(r) for r in d.get("rules") or []]
             clusters = [ClusterAudit(c["name"], c.get("source", ""), c.get("harvester_version"),
-                                     list(c.get("vms") or []), dict(c.get("cluster") or {}),
-                                     list(c.get("findings") or []), dict(c.get("counts") or {}),
-                                     [dict(e) for e in c.get("errors") or []])
+                                     [dict(v) for v in c.get("vms") or []], dict(c.get("cluster") or {}),
+                                     [dict(f) for f in c.get("findings") or []], dict(c.get("counts") or {}),
+                                     [_normalise_error(e) for e in c.get("errors") or []])
                         for c in d.get("clusters") or []]
-        except (TypeError, AttributeError, KeyError) as exc:
-            raise ConfigError("malformed report: %s" % type(exc).__name__)
-        return cls(d.get("tool_version", ""), d.get("generated_at", ""), [dict(r) for r in d.get("rules") or []],
-                   clusters)
+        except (TypeError, AttributeError, KeyError, ValueError) as exc:
+            raise ConfigError("malformed report: %s" % exc)
+        return cls(d.get("tool_version", ""), d.get("generated_at", ""), rules, clusters)
+
+
+def _validate_rule(r):
+    if not isinstance(r, dict):
+        raise ValueError("a rule must be a mapping, got %s" % type(r).__name__)
+    missing = [k for k in ("id", "severity", "title") if k not in r]
+    if missing:
+        raise ValueError("rule missing required key(s): %s" % ", ".join(missing))
+    if r["severity"] not in ("critical", "warning", "info"):
+        raise ValueError("rule %r has an invalid severity: %r" % (r.get("id"), r["severity"]))
+    return dict(r)
+
+
+def _normalise_error(err):
+    """Comme la 0.2.0 : une erreur {code, message} est gardée telle quelle
+    (code de la console compris) ; une chaîne devient read_failed."""
+    if isinstance(err, dict) and "code" in err and "message" in err:
+        return dict(err)
+    text = str(err.get("message", err) if isinstance(err, dict) else err)
+    return {"code": "read_failed", "message": text}
 
 
 def _now():
@@ -147,6 +176,8 @@ def audit(kubeconfig=None, bundle=None, cluster_name=None, config=None, context=
             raise ConfigError("cannot read config: %s" % (exc.strerror or type(exc).__name__))
         if "invalid" in text:
             raise ConfigError("invalid threshold in config")
+    if kubeconfig is not None and not os.path.isfile(os.fspath(kubeconfig)):
+        raise ConfigError("kubeconfig not found: %s" % os.fspath(kubeconfig))
     sc = _scenario(kubeconfig if kubeconfig is not None else bundle)
     if sc.get("log"):
         with open(sc["log"], "a", encoding="utf-8") as fh:
@@ -160,8 +191,11 @@ def audit(kubeconfig=None, bundle=None, cluster_name=None, config=None, context=
         time.sleep(float(sc["sleep"]))
     exc = sc.get("raise")
     if exc:
-        raise {"SourceError": SourceError, "HarvesterReportsError": HarvesterReportsError,
-               "ConfigError": ConfigError}.get(exc, RuntimeError)("boom /secret/path/kubeconfig token-abc")
+        cls = {"SourceError": SourceError, "HarvesterReportsError": HarvesterReportsError,
+               "ConfigError": ConfigError}.get(exc, RuntimeError)
+        if cls is RuntimeError:
+            raise RuntimeError("boom /secret/path/kubeconfig token-abc")
+        raise cls("boom /secret/path/kubeconfig token-abc", code=sc.get("raise_code"))
     n = int(sc.get("vms", 2))
     vms = [{"namespace": "default", "name": "vm-%d" % i, "os_family": "linux", "running": True}
            for i in range(n)]

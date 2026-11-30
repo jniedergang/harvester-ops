@@ -22,9 +22,9 @@ import reports_store as rs  # noqa: E402
 FILES = {"report.html": "<html></html>", "report.json": "{}", "vms.csv": "cluster\n", "findings.csv": "cluster\n"}
 
 
-def meta(author="alice", clusters=("h1",), created="2026-11-30T10:00:00Z"):
+def meta(author="alice", clusters=("h1",), created="2026-11-30T10:00:00Z", role="viewer"):
     scope, sid = rs.scope_of(clusters)
-    return {"created_at": created, "author": author, "role": "viewer", "mode": "delegated",
+    return {"created_at": created, "author": author, "role": role, "mode": "delegated",
             "clusters": list(clusters), "scope": scope, "scope_id": sid}
 
 
@@ -196,3 +196,99 @@ def test_meta_never_holds_known_strings(tmp_path):
     blob = (tmp_path / "reports" / rid / "meta.json").read_text()
     for s in ("/kubeconfig", "token", "BEGIN"):
         assert s not in blob
+
+
+# ---------------------------------------------------------------------------
+# Revue 2.11.0 I-3 : rétention par (auteur, portée), plafond global sans
+# expulser les rapports d'autrui pour l'audit d'un lecteur
+# ---------------------------------------------------------------------------
+def left(state):
+    return {m["id"] for m in rs.list_reports(state, None, True)}
+
+
+def newest_meta(state, rid):
+    return rs.get(state, rid, None, True)
+
+
+def test_retention_counts_per_author_and_scope(tmp_path):
+    a = save(tmp_path, 21, author="alice", clusters=("h1",))
+    b = save(tmp_path, 3, author="bob", clusters=("h1",))
+    removed = rs.apply_retention(tmp_path, dict(rs.DEFAULTS), newest_meta(tmp_path, b[-1]))
+    assert removed == [a[0]] and set(b) <= left(tmp_path)
+
+
+def test_global_cap_evicts_the_most_prolific_author_first(tmp_path):
+    conf = dict(rs.DEFAULTS, max_reports=4)
+    b = save(tmp_path, 1, author="bob")                  # le plus ancien de tous
+    a = save(tmp_path, 4, author="alice", clusters=("h2",))
+    new = save(tmp_path, 1, author="patronne", role="admin", clusters=("h3",))
+    removed = rs.apply_retention(tmp_path, conf, newest_meta(tmp_path, new[0]))
+    assert removed == a[:2]                              # alice d'abord, ses plus anciens
+    assert set(b) | set(a[2:]) | set(new) == left(tmp_path)
+
+
+def test_global_cap_tie_takes_the_oldest_report(tmp_path):
+    conf = dict(rs.DEFAULTS, max_reports=3)
+    b = save(tmp_path, 2, author="bob")
+    a = save(tmp_path, 2, author="alice", clusters=("h2",))
+    removed = rs.apply_retention(tmp_path, conf, None)    # ligne de commande, sans auteur
+    assert removed == [b[0]]
+
+
+@pytest.mark.parametrize("role", ["viewer", "operator"])
+def test_viewer_audit_never_evicts_other_authors(tmp_path, role):
+    conf = dict(rs.DEFAULTS, max_reports=4)
+    a = save(tmp_path, 1, author="alice")               # plus ancien, mais à alice
+    b = save(tmp_path, 4, author="bob", role=role, clusters=("h2",))
+    removed = rs.apply_retention(tmp_path, conf, newest_meta(tmp_path, b[-1]))
+    assert removed == [b[0]] and set(a) <= left(tmp_path)
+
+
+def test_viewer_audit_over_the_cap_with_nothing_of_theirs_to_remove(tmp_path, caplog):
+    import logging
+    conf = dict(rs.DEFAULTS, max_reports=3)
+    a = save(tmp_path, 3, author="alice", role="admin", clusters=("h2",))
+    b = save(tmp_path, 1, author="bob")
+    with caplog.at_level(logging.WARNING):
+        removed = rs.apply_retention(tmp_path, conf, newest_meta(tmp_path, b[0]))
+    assert removed == [] and set(a) | set(b) == left(tmp_path)
+    assert any("over" in r.getMessage() for r in caplog.records)
+
+
+def test_global_cap_never_removes_the_new_report(tmp_path):
+    conf = dict(rs.DEFAULTS, max_reports=2)
+    a = save(tmp_path, 2, author="alice", role="admin")
+    new = save(tmp_path, 1, author="alice", role="admin", clusters=("h2",))
+    rs.apply_retention(tmp_path, conf, newest_meta(tmp_path, new[0]))
+    assert new[0] in left(tmp_path) and a[0] not in left(tmp_path)
+
+
+def test_del_leftovers_cleaned(tmp_path):
+    """M-12 : un `.del` laissé par une suppression interrompue est effacé au
+    rangement suivant (sous le verrou)."""
+    d = tmp_path / "reports"
+    d.mkdir(mode=0o700)
+    left_over = d / ".ar-000000000000.del"
+    left_over.mkdir()
+    (left_over / "report.json").write_text("{}")
+    save(tmp_path)
+    assert not left_over.exists()
+    left_over.mkdir()
+    rs.apply_retention(tmp_path, dict(rs.DEFAULTS))
+    assert not left_over.exists()
+
+
+def test_exists(tmp_path):
+    rid, = save(tmp_path)
+    assert rs.exists(tmp_path, rid) and not rs.exists(tmp_path, "ar-000000000000")
+    (tmp_path / "reports" / ".ar-111111111111.part").mkdir()
+    assert rs.exists(tmp_path, "ar-111111111111") and not rs.exists(tmp_path, "../x")
+
+
+def test_new_report_counted_first_within_the_same_second(tmp_path):
+    ids = []
+    for rid in ("ar-ffffffffffff", "ar-eeeeeeeeeeee", "ar-000000000000"):     # le nouveau trié en dernier
+        rs.save(tmp_path, rid, FILES, meta(author="bob", created="2026-11-30T10:00:00Z"))
+        ids.append(rid)
+    removed = rs.apply_retention(tmp_path, dict(rs.DEFAULTS, retention_per_scope=2), newest_meta(tmp_path, ids[-1]))
+    assert len(removed) == 1 and ids[-1] in left(tmp_path) and len(left(tmp_path)) == 2

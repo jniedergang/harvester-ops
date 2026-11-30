@@ -20,10 +20,23 @@ ROOT = Path(__file__).resolve().parents[2]
 SECRET_KEYS = ("token", "password", "bmc_password", "bmc_passwords", "gitops_secrets")
 
 
+def web_dirs():
+    """Répertoires `web/` possibles de la console, dans l'ordre : variable
+    HARVESTER_OPS_WEB_DIR, dépôt (développement : bin/lib à côté de web/),
+    racine installée `<HARVESTER_OPS_OPT ou /opt/harvester-ops>/web`
+    (image et install.sh, où bin/lib est sous /usr/local/bin/lib)."""
+    opt = Path(os.environ.get("HARVESTER_OPS_OPT") or "/opt/harvester-ops") / "web"
+    out = []
+    for d in (os.environ.get("HARVESTER_OPS_WEB_DIR"), ROOT / "web", opt):
+        if d and Path(d) not in out:
+            out.append(Path(d))
+    return out
+
+
 def load(name):
     """Le module `name` de la console (web/), ou None."""
-    for d in (os.environ.get("HARVESTER_OPS_WEB_DIR"), ROOT / "web", "/opt/harvester-ops/web"):
-        if d and (Path(d) / f"{name}.py").is_file():
+    for d in web_dirs():
+        if (Path(d) / f"{name}.py").is_file():
             if str(d) not in sys.path:
                 sys.path.insert(0, str(d))
             return __import__(name)

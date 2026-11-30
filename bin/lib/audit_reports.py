@@ -42,6 +42,7 @@ SEVERITIES = ("critical", "warning", "info")
 VM_KIND = "VirtualMachine"
 MESSAGE_MAX = 300
 PYZ_ENV = "HARVESTER_REPORTS_PYZ"
+WHEEL_ENV = "HARVESTER_REPORTS_WHEEL"
 CLI_HTML_RE = re.compile(r"^report-[a-zA-Z0-9][a-zA-Z0-9._-]{0,60}\.html$")
 
 
@@ -58,12 +59,46 @@ class DuplicateCluster(ValueError):
 # Bibliothèque
 # ---------------------------------------------------------------------------
 
+def _vendor_dirs():
+    """`web/vendor` de la racine de la console (revue 2.11.0 I-5) : dépôt en
+    développement, `/opt/harvester-ops/web/vendor` dans l'image et après
+    install.sh (bin/lib y est sous /usr/local/bin/lib, loin de web/)."""
+    here = str(Path(__file__).resolve().parent)
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import web_loader
+    return [d / "vendor" for d in web_loader.web_dirs()]
+
+
+def _wheel():
+    """La roue harvester-reports embarquée (variable HARVESTER_REPORTS_WHEEL,
+    sinon `web/vendor/harvester_reports-*.whl` de la racine), ou None."""
+    if os.environ.get(WHEEL_ENV):
+        p = Path(os.environ[WHEEL_ENV])
+        return p if p.is_file() else None
+    for d in _vendor_dirs():
+        found = sorted(d.glob("harvester_reports-*.whl")) if d.is_dir() else []
+        if found:
+            return found[-1]
+    return None
+
+
 def _lib():
-    """Le module harvester_reports s'il parle l'API 0.2.0, sinon None."""
+    """Le module harvester_reports s'il parle l'API 0.2.0, sinon None.
+    Installé (image), ou à défaut lu dans la roue embarquée (roue pure
+    Python, importable telle quelle : ligne de commande hors de l'image)."""
     try:
         import harvester_reports as lib
     except ImportError:
-        return None
+        whl = _wheel()
+        if whl is None:
+            return None
+        if str(whl) not in sys.path:
+            sys.path.insert(0, str(whl))
+        try:
+            import harvester_reports as lib
+        except ImportError:
+            return None
     needed = ("audit", "merge", "render_html", "render_csv", "render_json", "AuditResult", "ConfigError",
               "HarvesterReportsError")
     return lib if all(hasattr(lib, n) for n in needed) else None
@@ -71,10 +106,9 @@ def _lib():
 
 def _pyz():
     """`harvester-reports.pyz` 0.1.0 du repli (chemin épinglé par
-    l'environnement, sinon à côté de l'outil), ou None."""
+    l'environnement, sinon `web/vendor` de la racine de la console), ou None."""
     cand = [os.environ.get(PYZ_ENV)] if os.environ.get(PYZ_ENV) else []
-    here = Path(__file__).resolve().parent
-    cand += [str(here.parent.parent / "web" / "vendor" / "harvester-reports.pyz")]
+    cand += [str(d / "harvester-reports.pyz") for d in _vendor_dirs()]
     for c in cand:
         if c and Path(c).is_file():
             return Path(c)
@@ -152,11 +186,19 @@ def audit_cluster(name, kubeconfig=None, bundle=None, guest=True, config=None, t
     def relay(step, message):
         if step in STEPS:
             notify(step, _scrub(message, secrets))
+    source = "bundle" if bundle else "live"
+    if kubeconfig is not None and not os.path.isfile(kubeconfig):
+        # la 0.2.0 lève ConfigError pour un kubeconfig absent, comme pour des
+        # seuils invalides : sans ce contrôle, une copie disparue arrêterait
+        # tous les clusters en `config_invalid` (revue 2.11.0 I-4)
+        return failed_cluster(name, "kubeconfig_unavailable", "the kubeconfig copy is no longer there", source)
     try:
         kw = {"kubeconfig": kubeconfig} if kubeconfig is not None else {"bundle": bundle}
         res = lib.audit(cluster_name=name, config=config, guest=guest, progress=relay, timeout=timeout, **kw)
         d = res.to_dict()
     except lib.ConfigError as e:
+        if config is None:                      # pas de seuils : ce cluster seul, type seul
+            return failed_cluster(name, "audit_crashed", type(e).__name__, source)
         raise ConfigInvalid(_scrub(e, secrets)) from None
     except lib.HarvesterReportsError as e:
         # SourceError d'un cluster illisible (toutes les sortes refusées,
@@ -279,6 +321,54 @@ def render(result_dict):
     csvs = lib.render_csv(res)
     return {"report.html": lib.render_html(res), "report.json": lib.render_json(res),
             "vms.csv": csvs["vms.csv"], "findings.csv": csvs["findings.csv"]}
+
+
+def _safe_cell(v):
+    """Cellule CSV sans formule (comme la bibliothèque)."""
+    t = "" if v is None else str(v)
+    return "'" + t if t[:1] in ("=", "+", "-", "@") else t
+
+
+def fallback_render(cluster_dicts):
+    """Rendu de secours de la console (revue 2.11.0 I-4) quand la
+    bibliothèque échoue à fusionner ou à rendre : les clusters déjà lus sont
+    rangés tels quels (report.json de la forme `to_dict`, page HTML sans
+    script, CSV). Rend (dict du rapport, fichiers)."""
+    clusters = []
+    for c in cluster_dicts:
+        c = {k: v for k, v in dict(c).items() if k != "_cli"}
+        clusters.append(c)
+    doc = {"schema_version": SCHEMA_VERSION, "tool_version": available()[1] or "", "generated_at": _now(),
+           "rules": [], "clusters": clusters}
+    e = html.escape
+    parts = ["<!DOCTYPE html><html><head><meta charset='utf-8'><title>Harvester VM audit</title></head><body>",
+             "<h1>Harvester VM audit</h1><p>The report could not be rendered by harvester-reports "
+             "(audit_crashed); the clusters read are listed below.</p>"]
+    for c in clusters:
+        parts.append(f"<section><h2>Cluster {e(str(c.get('name')))}</h2><p>{len(c.get('vms') or [])} VMs, "
+                     f"{len(c.get('findings') or [])} findings</p>")
+        errs = c.get("errors") or []
+        if errs:
+            parts.append("<ul>" + "".join(f"<li>{e(str(x.get('code', '')))}: {e(str(x.get('message', '')))}</li>"
+                                          for x in errs) + "</ul>")
+        parts.append("</section>")
+    parts.append("</body></html>")
+    vms, fnd = io.StringIO(), io.StringIO()
+    w = csv.writer(vms)
+    w.writerow(["cluster", "namespace", "name"])
+    for c in clusters:
+        for v in c.get("vms") or []:
+            v = v if isinstance(v, dict) else {}
+            w.writerow([_safe_cell(c.get("name")), _safe_cell(v.get("namespace")), _safe_cell(v.get("name"))])
+    w = csv.writer(fnd)
+    w.writerow(["cluster", "rule_id", "severity", "target", "detail"])
+    for c in clusters:
+        for f in c.get("findings") or []:
+            f = f if isinstance(f, dict) else {}
+            w.writerow([_safe_cell(c.get("name"))] + [_safe_cell(f.get(k)) for k in
+                                                       ("rule_id", "severity", "target", "detail")])
+    return doc, {"report.html": "".join(parts), "report.json": json.dumps(doc, indent=1, sort_keys=True),
+                 "vms.csv": vms.getvalue(), "findings.csv": fnd.getvalue()}
 
 
 def _with_cluster_column(text, name):

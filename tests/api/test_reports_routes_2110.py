@@ -365,3 +365,18 @@ def test_kubeconfig_copies_are_held_by_the_action(env, monkeypatch):
     run = wait(launch(env, ("h1", "h2")).get_json()["action_id"])
     assert env["kcs"]["h1"] + ".as" in held and env["kcs"]["h2"] + ".as" in held
     assert run.status == "done"
+
+
+def test_render_crash_is_done_with_a_clear_summary(env, monkeypatch):
+    """Revue 2.11.0 I-4 : rendu de la bibliothèque en échec, rapport de
+    secours rangé, action « fait » avec un résumé qui le dit."""
+    shim = env["tmp"] / "shim"
+    shim.mkdir()
+    (shim / "sitecustomize.py").write_text(
+        "import harvester_reports as h\nh.render_html = lambda r: (_ for _ in ()).throw(TypeError('x'))\n")
+    monkeypatch.setenv("PYTHONPATH", f"{shim}:{os.environ['PYTHONPATH']}")
+    r = launch(env, ("h1",))
+    run = wait(r.get_json()["action_id"])
+    assert run.status == "done" and run.error_summary.startswith("audit_crashed"), run.error_summary
+    meta = env["client"].get(f"/api/reports/{r.get_json()['report_id']}").get_json()
+    assert meta["degraded"] == "audit_crashed"

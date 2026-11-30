@@ -24590,6 +24590,9 @@ def _report_summarize(state):
             return "cancelled", "cancelled: no report stored"
         if rc == 0:
             return "done", None
+        if rc == 3 and out.get("degraded"):
+            return "done", ("audit_crashed: harvester-reports could not render the report; the clusters read "
+                            "are stored in a simplified report")
         if rc == 3:
             return "done", "partial: some clusters could not be fully read (see the report)"
         if rc == 1 and out.get("report_id"):

@@ -12,6 +12,7 @@ test_duplicate_refused_before_library échoue.
 """
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -202,20 +203,6 @@ def test_not_evaluable(can, missing):
     assert set(ar.not_evaluable(can)) == missing | set(ar.METRIC_RULES)
 
 
-def test_real_library_if_importable():
-    """La vraie bibliothèque 0.2.0 (roue embarquée) : sautée tant qu'elle
-    n'est pas installée ; la tâche 7 exige qu'il passe."""
-    sys.modules.pop("harvester_reports", None)
-    try:
-        import harvester_reports as lib
-    except ImportError:
-        pytest.skip("harvester-reports 0.2.0 is not installed (task 2 embeds the wheel)")
-    if not hasattr(lib, "merge"):
-        pytest.skip("installed harvester-reports does not speak the 0.2.0 API")
-    doc = json.loads((FIX / "alpha.to_dict.json").read_text())
-    res = ar.combine([doc["clusters"][0], ar.failed_cluster("gamma", "cluster_unreachable", "no answer")])
-    files = ar.render(res)
-    assert "no answer" in files["report.html"] and "<script" not in files["report.html"].lower()
 
 
 # ---------------------------------------------------------------------------
@@ -282,3 +269,167 @@ def test_cli_fallback_minimal_env(pyz, tmp_path, monkeypatch):
     ar.audit_cluster("h1", kubeconfig=str(k), work_dir=tmp_path)
     assert "KUBECONFIG" not in seen and set(seen) == {"PATH", "HOME", "KUBECACHEDIR", "LANG"}
     assert not list(tmp_path.glob("hops-audit-*"))          # répertoire privé effacé
+
+
+# ---------------------------------------------------------------------------
+# Revue 2.11.0 I-5 : roue et repli 0.1.0 lus à la racine de la console
+# ---------------------------------------------------------------------------
+def _wheel_of_fake(dest):
+    import zipfile
+    with zipfile.ZipFile(dest, "w") as z:
+        for f in (FAKE / "harvester_reports").rglob("*.py"):
+            z.write(f, str(f.relative_to(FAKE)))
+    return dest
+
+
+@pytest.fixture()
+def installed(tmp_path):
+    """Disposition de l'image et d'install.sh : bin/lib sous
+    /usr/local/bin/lib, la console sous /opt/harvester-ops/web."""
+    import shutil
+    lib = tmp_path / "usr" / "local" / "bin" / "lib"
+    lib.mkdir(parents=True)
+    for m in ("audit_reports.py", "web_loader.py"):
+        shutil.copy(ROOT / "bin" / "lib" / m, lib / m)
+    vendor = tmp_path / "opt" / "harvester-ops" / "web" / "vendor"
+    vendor.mkdir(parents=True)
+    return lib, vendor
+
+
+def _probe(tmp_path, lib, **env):
+    import os
+    import subprocess
+    code = ("import json, sys; sys.path.insert(0, %r); import audit_reports as ar; "
+            "print(json.dumps({'pyz': str(ar._pyz()), 'available': ar.available()}))" % str(lib))
+    e = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "HARVESTER_OPS_OPT": str(tmp_path / "opt" / "harvester-ops")}
+    e.update(env)
+    p = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, env=e, cwd=str(tmp_path),
+                       timeout=60)
+    assert p.returncode == 0, p.stderr
+    return json.loads(p.stdout)
+
+
+def test_installed_layout_finds_the_wheel(installed, tmp_path):
+    lib, vendor = installed
+    _wheel_of_fake(vendor / "harvester_reports-0.2.0-py3-none-any.whl")
+    got = _probe(tmp_path, lib)
+    assert got["available"] == [True, "0.2.0", "api"]
+
+
+def test_installed_layout_finds_the_pyz_fallback(installed, tmp_path):
+    lib, vendor = installed
+    (vendor / "harvester-reports.pyz").write_text("import sys\nprint('harvester-reports 0.1.0')\n")
+    got = _probe(tmp_path, lib)
+    assert got["pyz"] == str(vendor / "harvester-reports.pyz")
+    assert got["available"] == [True, "0.1.0", "cli"]
+
+
+def test_installed_layout_without_library(installed, tmp_path):
+    lib, _vendor = installed
+    assert _probe(tmp_path, lib)["available"] == [False, None, None]
+
+
+def test_install_sh_copies_the_reports_library_to_the_console_root():
+    sh = (ROOT / "install.sh").read_text()
+    assert '"$SCRIPT_DIR"/web/vendor/harvester_reports-*.whl "$SCRIPT_DIR"/web/vendor/harvester-reports.pyz' in sh
+    assert 'install -m 0644 "$rep" "$INSTALL_DIR/web/vendor/"' in sh
+
+
+def test_console_codes_kept_and_kubeconfig_checked(fake, tmp_path):
+    """Kubeconfig disparu : `kubeconfig_unavailable` pour ce cluster, jamais
+    l'arrêt de tout le rapport (la 0.2.0 lève ConfigError pour un kubeconfig
+    absent, comme pour des seuils invalides)."""
+    d = ar.audit_cluster("h1", kubeconfig=str(tmp_path / "gone.kc"))
+    assert d["errors"] == [{"code": "kubeconfig_unavailable", "message": "the kubeconfig copy is no longer there"}]
+    assert str(tmp_path) not in json.dumps(d)
+
+
+def test_config_error_without_config_is_a_cluster_crash(fake, tmp_path):
+    """ConfigError sans fichier de seuils : ce n'est pas `config_invalid`
+    (il arrêterait tous les clusters), le cluster part en `audit_crashed`."""
+    d = ar.audit_cluster("h1", kubeconfig=kc(tmp_path, "h1", **{"raise": "ConfigError"}))
+    assert d["errors"] == [{"code": "audit_crashed", "message": "ConfigError"}]
+
+
+@pytest.mark.parametrize("code,want", [("read_timeout", "read_timeout"), (None, "audit_crashed"),
+                                       ("cluster_unreachable", "audit_crashed")])
+def test_source_error_code_is_optional(fake, tmp_path, code, want):
+    sc = {"raise": "SourceError"}
+    if code:
+        sc["raise_code"] = code
+    d = ar.audit_cluster("h1", kubeconfig=kc(tmp_path, "h1", **sc))
+    assert d["errors"][0]["code"] == want
+    if want == "audit_crashed":                 # message d'une exception sans code : type seul
+        assert d["errors"][0]["message"] == "SourceError" and "token-abc" not in json.dumps(d)
+
+
+def test_fake_from_dict_is_strict_like_the_wheel(fake):
+    with pytest.raises(fake.ConfigError, match="malformed"):
+        fake.AuditResult.from_dict({"schema_version": 1, "rules": [{"id": "X"}], "clusters": []})
+    with pytest.raises(fake.ConfigError, match="malformed"):
+        fake.AuditResult.from_dict({"schema_version": 1, "rules": [], "clusters": [{"vms": []}]})
+    assert fake.SourceError("x").code is None
+
+
+# ---------------------------------------------------------------------------
+# Revue 2.11.0 I-4 : contrat avec la VRAIE roue 0.2.0 (sauté sans elle)
+# ---------------------------------------------------------------------------
+@pytest.fixture()
+def real_lib(monkeypatch):
+    """La vraie bibliothèque : installée, roue de HARVESTER_REPORTS_WHEEL ou
+    roue embarquée dans web/vendor. Le faux module n'est jamais pris."""
+    for m in [m for m in sys.modules if m == "harvester_reports" or m.startswith("harvester_reports.")]:
+        monkeypatch.delitem(sys.modules, m)
+    monkeypatch.setattr(sys, "path", [p for p in sys.path if "fake_harvester_reports" not in p])
+    lib = ar._lib()
+    if lib is None:
+        pytest.skip("real harvester-reports 0.2.0 not installed and no wheel in web/vendor or "
+                    "HARVESTER_REPORTS_WHEEL (task 2 embeds it); contract not checked")
+    if "fake_harvester_reports" in (getattr(lib, "__file__", "") or ""):
+        pytest.skip("only the fake library is importable")
+    yield lib
+    for m in [m for m in sys.modules if m == "harvester_reports" or m.startswith("harvester_reports.")]:
+        sys.modules.pop(m, None)
+
+
+@pytest.mark.real_library
+def test_contract_console_codes_accepted_by_from_dict_and_render(real_lib):
+    doc = json.loads((FIX / "alpha.to_dict.json").read_text())
+    clusters = [ar.failed_cluster("gamma", "cluster_unreachable", "no answer in 2 s"),
+                doc["clusters"][0],
+                ar.failed_cluster("delta", "kubeconfig_unavailable", "kubeconfig unavailable")]
+    res = ar.combine(clusters)
+    assert [c["name"] for c in res["clusters"]] == ["gamma", "alpha", "delta"]      # ordre gardé
+    codes = {c["name"]: [e["code"] for e in c["errors"]] for c in res["clusters"]}
+    assert codes["gamma"] == ["cluster_unreachable"] and codes["delta"] == ["kubeconfig_unavailable"]
+    files = ar.render(res)
+    html_text = files["report.html"]
+    assert "no answer in 2 s" in html_text and "kubeconfig unavailable" in html_text
+    # la 0.2.0 publiée porte un script en ligne (filtre des VMs) : bloqué par la
+    # CSP du cadre isolé (REPORT_CSP, aucun script-src) ; aucune ressource externe
+    low = html_text.lower()
+    assert "<script src" not in low and "<link" not in low and "@import" not in low
+    assert not re.search(r"""\ssrc\s*=\s*["']?(?!data:)""", low)
+    assert files["vms.csv"].splitlines()[0].startswith("cluster")
+    assert json.loads(files["report.json"])["schema_version"] == 1
+
+
+@pytest.mark.real_library
+def test_contract_exceptions_and_missing_kubeconfig(real_lib, tmp_path):
+    import inspect
+    assert issubclass(real_lib.SourceError, real_lib.HarvesterReportsError)
+    assert issubclass(real_lib.ConfigError, ValueError)
+    assert getattr(real_lib.HarvesterReportsError("x"), "code", None) is None
+    params = inspect.signature(real_lib.audit).parameters
+    assert {"kubeconfig", "bundle", "cluster_name", "config", "guest", "progress", "timeout"} <= set(params)
+    with pytest.raises(real_lib.ConfigError):
+        real_lib.audit(kubeconfig=str(tmp_path / "gone"), cluster_name="x")
+    d = ar.audit_cluster("x", kubeconfig=str(tmp_path / "gone"))
+    assert d["errors"][0]["code"] == "kubeconfig_unavailable"
+
+
+@pytest.mark.real_library
+def test_contract_merge_refuses_duplicates(real_lib):
+    a = real_lib.AuditResult.from_dict(json.loads((FIX / "alpha.to_dict.json").read_text()))
+    with pytest.raises(real_lib.ConfigError):
+        real_lib.merge([a, a])
