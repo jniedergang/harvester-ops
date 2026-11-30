@@ -253,6 +253,37 @@ def test_the_events_board_and_the_usage_gauges(ui):
     expect(page.locator("#overview-usage")).to_contain_text("200 %")             # sur-provisionnement
 
 
+def test_usage_gauges_without_live_metrics(ui):
+    """2.11.0 : sans metrics-server, l'utilisé n'est pas mesuré. La jauge
+    disait « 0 % » et « Utilisé 0 » ; elle dit un tiret long, barre d'utilisé vide,
+    et garde le réservé, le total et l'indication « pas de mesure en direct ».
+
+    Mutation rapportée : « live ignoré » (utilisé passé tel quel) -> ce test
+    échoue sur « 0 % »."""
+    page, _, _, _ = ui
+    usage = {"cpu": {"used": 0, "reserved": 4, "total": 8, "live": False},
+             "memory": {"used": 0, "reserved": 16 * GI, "total": 32 * GI, "live": False},
+             "storage": dict(USAGE["storage"])}
+    page.route("**/api/events/harv-fake", lambda r, q: fulfill(r, EVENTS))
+    page.route("**/api/usage/harv-fake", lambda r, q: fulfill(r, usage))
+    page.route("**/api/status/harv-fake", lambda r, q: fulfill(r, {"summary": {"nodes_total": 1, "nodes_ready": 1}, "nodes": []}))
+    page.evaluate("Router.go('#harvester/harv-fake/overview/events')")
+    gauges = page.locator("#overview-usage .usage-gauge")
+    expect(gauges).to_have_count(3, timeout=8000)
+    for i, reserved, total in ((0, "4", "8"), (1, "16 GiB", "32 GiB")):        # interface en français
+        g = gauges.nth(i)
+        expect(g.locator(".usage-head span")).to_have_text("\u2014")
+        expect(g).not_to_contain_text("0 %")
+        expect(g.locator(".usage-legend").first).to_contain_text("utilisé \u2014")
+        expect(g.locator(".usage-legend").first).to_contain_text(f"réservé {reserved}")
+        expect(g.locator(".usage-legend").first).to_contain_text(f"total {total}")
+        expect(g).to_contain_text("Pas de mesure en direct")
+        assert g.locator(".usage-used").evaluate("e => e.style.width") == "0%"
+        assert g.locator(".usage-reserved").evaluate("e => e.style.width") == "50%"
+    # le stockage, toujours mesuré, garde son pourcentage (10 %)
+    expect(gauges.nth(2).locator(".usage-head span")).to_have_text("10 %")
+
+
 def test_switching_tabs_rereads_the_host(ui):
     """Vu sur harvlab : la fenêtre ne relisait l'hôte qu'après ses propres
     gestes et ignorait une mise en maintenance faite ailleurs."""
