@@ -2334,8 +2334,9 @@ Clusters, Services, Registries, Artefacts, History, Installation
   `v1beta1`. They go away once CAPHV ships the fixes. Harvester deletes the
   `ingress-expose` stand-in each time its controller starts under Traefik:
   since 2.11.0 the console recreates it by itself, traced in Activity
-  (`capi-shim-auto-repair:<cluster>`), only when CAPHV clusters exist and no
-  Harvester upgrade runs, and removes it once CAPHV v1.10.0 is installed
+  (`capi-shim-auto-repair:<cluster>`), as soon as the CAPHV provider is
+  installed (even before the first Cluster API cluster) and no Harvester
+  upgrade runs, and removes it once CAPHV v1.10.0 is installed
   (kill-switch `capi.auto_repair_shim: false` in `config.yaml`).
 - **Leftovers of an earlier install** next to Turtles (a second Cluster API
   core, webhooks with expired certificates) are detected; an administrator

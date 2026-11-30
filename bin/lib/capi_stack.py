@@ -430,10 +430,12 @@ def shim_guard_plan(kube, wanted=()):
     - `remove` : CAPHV installé en v1.10.0 stable ou plus, et le service de
       la console encore là (étiquette SHIM_LABEL, aucun autre gestionnaire).
     - `repair` : `shim_drift` dit la pose possible (CAPHV du paquet qui porte
-      le contournement, service absent, VIP connue), au moins un cluster
-      CAPHV existe, et aucune mise à jour de Harvester n'est en cours.
+      le contournement, service absent, VIP connue) et aucune mise à jour de
+      Harvester n'est en cours. Décision 361 B : la pile CAPHV installée
+      suffit, même sans cluster enfant (le premier cluster en a besoin pour
+      finir sa création) ; `clusters` ne sert qu'au message.
     Raisons sans action : `no-caphv`, `foreign`, `present`, `not-needed`,
-    `no-caphv-clusters`, `no-vip`, `upgrade-running`."""
+    `no-vip`, `upgrade-running`."""
     import hv_upgrade
     try:
         states = [provider_state(p) for p in kube.list(K_CAPIPROVIDER)]
@@ -466,8 +468,6 @@ def shim_guard_plan(kube, wanted=()):
         out["reason"] = "present"
     elif not d["needed"]:
         out["reason"] = "not-needed"
-    elif not d["clusters_at_risk"]:
-        out["reason"] = "no-caphv-clusters"
     elif not d["vip"]:
         out["reason"] = "no-vip"
     elif hv_upgrade.running(kube.list(hv_upgrade.K_UPGRADE, hv_upgrade.NS)):
@@ -523,8 +523,10 @@ def shim_guard(kube, wanted, step, dry_run=False):
         remove_shim(kube, step)
         return plan
     if _pose_shim(kube, plan["vip"]):           # refuse aussi une mise à jour démarrée entre-temps
+        served = (f"clusters served again: {', '.join(plan['clusters'])}" if plan["clusters"]
+                  else "no CAPHV cluster yet")
         step("compatibility", "done", f"ingress-expose recreated automatically after Harvester removed it "
-                                      f"(VIP {plan['vip']}); clusters served again: " + ", ".join(plan["clusters"]))
+                                      f"(VIP {plan['vip']}); {served}")
     else:
         step("compatibility", "done", f"ingress-expose already posed by the console meanwhile (VIP {plan['vip']})")
     return plan

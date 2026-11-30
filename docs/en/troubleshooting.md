@@ -347,8 +347,9 @@ cold boot.
 **Since 2.11.0 the console puts it back by itself** (decision 330 B). About
 90 seconds after it starts, then every 2 minutes, the console reads each
 declared cluster (read only, console kubeconfig). When the stand-in is
-missing, CAPHV v0.10.1 is installed, at least one Cluster API cluster served
-by CAPHV exists, its VIP is known and no Harvester upgrade runs, it starts
+missing, CAPHV v0.10.1 is installed (even before the first Cluster API
+cluster: decision 361 B, the first cluster needs it to finish its creation),
+its VIP is known and no Harvester upgrade runs, it starts
 the tracked action `capi-shim-auto-repair:<cluster>` (author `console`,
 visible in Activity) that creates the stand-in again. CAPHV v0.10.1 reads
 `ingress-expose` once per cluster, right after the first control-plane

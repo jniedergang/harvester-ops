@@ -2561,8 +2561,8 @@ Voir « Paquets d'artefacts et registres (2.6.0) » plus bas.
   Harvester supprime le remplaçant `ingress-expose` à chaque démarrage de
   son contrôleur sous Traefik : depuis la 2.11.0, la console le recrée
   seule, tracé dans l'Activité (`capi-shim-auto-repair:<cluster>`),
-  seulement quand des clusters CAPHV existent et hors mise à jour de
-  Harvester, et le retire une fois CAPHV v1.10.0 installé (interrupteur
+  dès que le fournisseur CAPHV est installé (même avant le premier cluster
+  Cluster API) et hors mise à jour de Harvester, et le retire une fois CAPHV v1.10.0 installé (interrupteur
   `capi.auto_repair_shim: false` dans `config.yaml`).
 - **Les restes d'une installation antérieure** à côté de Turtles (un second
   cœur Cluster API, des webhooks aux certificats expirés) sont repérés ; un

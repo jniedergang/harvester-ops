@@ -24139,8 +24139,8 @@ def _start_capi_identity_check():
 # lecture seule, kubeconfig de la console) et, si un geste est utile, lance
 # elle-même une action suivie : `capi-shim-auto-repair:<cluster>` (création
 # seule, gestionnaire harvester-ops, même manifeste que `repair-shim`,
-# jamais pendant une mise à jour de Harvester, seulement si des clusters
-# CAPHV existent) ou `capi-shim-auto-remove:<cluster>` (CAPHV v1.10.0 stable
+# jamais pendant une mise à jour de Harvester, dès que la pile CAPHV est
+# installée, même sans cluster enfant : décision 361 B) ou `capi-shim-auto-remove:<cluster>` (CAPHV v1.10.0 stable
 # ou plus : notre service sans statut le casserait). Interrupteur à chaud :
 # `capi: {auto_repair_shim: false}` dans config.yaml.
 # ---------------------------------------------------------------------------

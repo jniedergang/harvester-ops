@@ -4,14 +4,17 @@ Harvester 1.9.x supprime le service de remplacement de la console à chaque
 démarrage de son contrôleur quand `rke2-traefik` existe ; CAPHV v0.10.1
 échoue alors en boucle. La console le repose elle-même (création seule,
 gestionnaire harvester-ops, même manifeste que `repair-shim`), seulement si
-des clusters CAPHV existent et hors mise à jour de Harvester, en action
+la pile CAPHV est installée (décision 361 B, même sans cluster enfant) et
+hors mise à jour de Harvester, en action
 suivie ; et le retire quand le CAPHV installé est en v1.10.0 stable ou plus
 (il lit le statut de rke2-traefik, notre service sans statut le casse).
 Interrupteur à chaud : `capi: {auto_repair_shim: false}`.
 
 Mutations rapportées (rapport 2.11.0, 330 B) : « réparation pendant une mise
-à jour » (test du plan `upgrade-running` échoue) ; « réparation sans cluster
-CAPHV » (cas `no-caphv-clusters`) ; « préversion v1.10.0-rc1 comptée stable »
+à jour » (test du plan `upgrade-running` échoue) ; « réparation sans pile
+CAPHV » (cas « no CAPHV provider ») ; la condition « clusters CAPHV présents »
+est retirée par la décision 361 B (cas « provider installed, no CAPHV cluster
+yet ») ; « préversion v1.10.0-rc1 comptée stable »
 (cas rc) ; « interrupteur ignoré » (test_guard_kill_switch) ; « relance à
 chaque tour après un échec » (test_guard_backoff).
 Revue finale (I-A, m4, m5) : « une création en cours retient la garde »
@@ -53,8 +56,13 @@ def test_caphv_reads_traefik(version, want):
      {"action": "repair", "reason": "removed-by-harvester", "vip": "172.16.3.100", "clusters": ["apps/a"]}),
     ("removed, but an upgrade is running", "172.16.3.100", None, "v0.10.1", ["apps/a"], True,
      {"action": None, "reason": "upgrade-running"}),
-    ("removed, no CAPHV cluster", "172.16.3.100", None, "v0.10.1", [], False,
-     {"action": None, "reason": "no-caphv-clusters"}),
+    # décision 361 B : la pile CAPHV installée suffit, même sans cluster enfant
+    ("removed, provider installed, no CAPHV cluster yet", "172.16.3.100", None, "v0.10.1", [], False,
+     {"action": "repair", "reason": "removed-by-harvester", "vip": "172.16.3.100", "clusters": []}),
+    ("removed, no CAPHV cluster, upgrade running", "172.16.3.100", None, "v0.10.1", [], True,
+     {"action": None, "reason": "upgrade-running"}),
+    ("no CAPHV provider and no cluster", "172.16.3.100", None, None, [], False,
+     {"action": None, "reason": "no-caphv"}),
     ("removed, no VIP", None, None, "v0.10.1", ["apps/a"], False,
      {"action": None, "reason": "no-vip"}),
     ("console shim present", "172.16.3.100", OURS, "v0.10.1", ["apps/a"], False,
@@ -108,6 +116,28 @@ def test_guard_repairs_create_only_with_the_repair_shim_manifest(tmp_path):
     assert seen[-1] == ("compatibility", "done", "ingress-expose recreated automatically after Harvester "
                                                  "removed it (VIP 172.16.3.100); clusters served again: "
                                                  "apps/a, web/b")
+
+
+def test_guard_repairs_with_the_provider_and_no_child_cluster(tmp_path):
+    """Décision 361 B : pile CAPHV posée, aucun cluster enfant encore ; le
+    remplaçant est reposé pour que le premier cluster puisse se créer."""
+    d = desc(tmp_path)
+    kube = FakeKube(traefik_ip="172.16.3.100")
+    installed(kube)
+    seen, step = steps()
+    plan = cs.shim_guard(kube, d["providers"], step)
+    assert plan["action"] == "repair" and plan["clusters"] == []
+    assert kube.created == [("Service", "kube-system", "ingress-expose", "harvester-ops")]
+    assert seen[-1] == ("compatibility", "done", "ingress-expose recreated automatically after Harvester "
+                                                 "removed it (VIP 172.16.3.100); no CAPHV cluster yet")
+
+
+def test_guard_leaves_a_cluster_without_the_provider(tmp_path):
+    d = desc(tmp_path)
+    kube = FakeKube(traefik_ip="172.16.3.100")
+    seen, step = steps()
+    assert cs.shim_guard(kube, d["providers"], step)["reason"] == "no-caphv"
+    assert kube.created == []
 
 
 def test_guard_dry_run_writes_nothing(tmp_path):
@@ -663,6 +693,23 @@ def test_guard_caches_clusters_without_caphv(wapp):
     g.tick()
     assert probed == ["h1"]
     now["t"] = wapp.CAPI_SHIM_GUARD_NO_CAPHV_S + 1
+    g.tick()
+    assert probed == ["h1", "h1"]
+
+
+@pytest.mark.parametrize("plan", [
+    {"action": None, "reason": "present"},
+    {"action": None, "reason": "upgrade-running"},
+    {"action": None, "reason": "no-vip"},
+])
+def test_guard_rereads_clusters_with_the_provider_every_pass(wapp, plan):
+    """Seul un cluster sans fournisseur CAPHV est relu toutes les 15 min
+    (décision 361 B : la pile installée suffit à rendre la garde utile)."""
+    probed = []
+    g, launched, _ = make_guard(wapp, {"h1": plan})
+    real = g._probe
+    g._probe = lambda c, comp: probed.append(c) or real(c, comp)
+    g.tick()
     g.tick()
     assert probed == ["h1", "h1"]
 

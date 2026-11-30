@@ -357,8 +357,9 @@ pose, au redémarrage du pod de Harvester qui suivait un démarrage à froid.
 **Depuis la 2.11.0, la console le remet d'elle-même** (décision 330 B).
 Environ 90 secondes après son démarrage, puis toutes les 2 minutes, la
 console lit chaque cluster déclaré (lecture seule, kubeconfig de la
-console). Quand le remplaçant manque, que CAPHV v0.10.1 est installé, qu'au
-moins un cluster Cluster API servi par CAPHV existe, que sa VIP est connue
+console). Quand le remplaçant manque, que CAPHV v0.10.1 est installé (même
+avant le premier cluster Cluster API : décision 361 B, le premier cluster en
+a besoin pour finir sa création), que sa VIP est connue
 et qu'aucune mise à jour de Harvester n'est en cours, elle lance l'action
 suivie `capi-shim-auto-repair:<cluster>` (auteur `console`, visible dans
 l'Activité), qui recrée le remplaçant. CAPHV v0.10.1 lit `ingress-expose`

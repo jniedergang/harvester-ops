@@ -62,8 +62,9 @@ This file summarises each minor release; per-patch detail lives in `git log`.
   starts under Traefik. A background guard (90 s after start, then every
   2 minutes) launches the tracked action `capi-shim-auto-repair:<cluster>`
   (author `console`) when the stand-in is missing, CAPHV v0.10.1 is
-  installed, CAPHV clusters exist, the VIP is known and no Harvester upgrade
-  runs. CAPHV v0.10.1 reads the stand-in once per cluster, right after its
+  installed (even before the first CAPHV cluster, decision 361 B: the first
+  cluster needs it to finish its creation), the VIP is known and no
+  Harvester upgrade runs. CAPHV v0.10.1 reads the stand-in once per cluster, right after its
   first control-plane machine exists, so the guard keeps working during a
   cluster creation, a deletion and a plan. It waits only while the Cluster
   API stack is installed, removed or cleaned up, a manual repair runs, or a
