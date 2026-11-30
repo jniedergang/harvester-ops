@@ -34,7 +34,9 @@ import html
 import io
 import json
 import os
+import re
 import time
+import warnings
 from dataclasses import dataclass, field
 from typing import List, Optional
 
@@ -162,6 +164,11 @@ def _scenario(path):
     return (doc.get("fake") or {}) if isinstance(doc, dict) else {}
 
 
+_CONFIG_KEYS = ("dc_min_memory_gib", "dc_min_vcpu", "dc_name_patterns", "large_vm_memory_gib", "large_vm_vcpu",
+                "metrics_rx_drops_warn", "metrics_throttle_warn", "metrics_vcpu_delay_warn", "multiqueue_min_vcpu",
+                "node_memory_ratio_warn", "node_vcpu_ratio_warn", "vmdp_latest")
+
+
 def audit(kubeconfig=None, bundle=None, cluster_name=None, config=None, context=None, guest=True,
           drivers_csv=None, prometheus_url=None, prometheus_token=None, window="24h",
           progress=None, timeout=60):
@@ -176,6 +183,11 @@ def audit(kubeconfig=None, bundle=None, cluster_name=None, config=None, context=
             raise ConfigError("cannot read config: %s" % (exc.strerror or type(exc).__name__))
         if "invalid" in text:
             raise ConfigError("invalid threshold in config")
+        # comme la 0.2.0 publiée (config.merge_config) : clé inconnue = UserWarning
+        unknown = sorted(set(re.findall(r"^([A-Za-z_][\w-]*):", text, re.M)) - set(_CONFIG_KEYS))
+        if unknown:
+            warnings.warn("%s: unknown config key(s): %s" % (os.fspath(config), ", ".join(unknown)), UserWarning,
+                          stacklevel=2)
     if kubeconfig is not None and not os.path.isfile(os.fspath(kubeconfig)):
         raise ConfigError("kubeconfig not found: %s" % os.fspath(kubeconfig))
     sc = _scenario(kubeconfig if kubeconfig is not None else bundle)

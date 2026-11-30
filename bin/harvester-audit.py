@@ -30,6 +30,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import warnings
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -284,6 +285,29 @@ def _audit_all(args, conf):
     return results
 
 
+def _audit_with_notes(args, conf):
+    """`_audit_all`, les UserWarning de harvester-reports (0.2.0 : clé
+    inconnue de reports-config.yaml) relevés et montrés une fois comme une
+    note (étape `config`), sans le chemin du fichier ; jamais une trace sur
+    stderr que la console prendrait pour l'explication d'un échec."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        try:
+            return _audit_all(args, conf)
+        finally:
+            seen = []
+            for w in caught:
+                msg = str(w.message)
+                if args.config:
+                    msg = msg.replace(str(args.config), Path(args.config).name)
+                if issubclass(w.category, UserWarning) and "unknown config key" in msg:
+                    msg = msg.replace("unknown config key(s):", "unknown config key(s) ignored:")
+                if msg not in seen:
+                    seen.append(msg)
+            for msg in seen:
+                step("config", "done", f"note: {msg}")
+
+
 def cmd_run(args):
     if args.bundle:
         if not args.cluster_name or args.clusters:
@@ -323,7 +347,7 @@ def cmd_run(args):
         config = str(state / "reports-config.yaml")
     args.config = config
     try:
-        results = _audit_all(args, conf)
+        results = _audit_with_notes(args, conf)
     except ar.ConfigInvalid as e:
         step("audit", "error", f"config_invalid: {e}")
         return EXIT_NONE

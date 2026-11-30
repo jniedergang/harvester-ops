@@ -396,3 +396,23 @@ def test_unwritable_out_refused_before_reading(env, tmp_path, listener):
                        "--out", str(blocker / "sub"))
     assert rc == 2 and "cannot write to --out" in err and "Traceback" not in err, (rc, err)
     assert "STEP_EVENT" not in err and kubectl_calls(env) == []
+
+
+def test_unknown_config_keys_are_a_note_not_an_error(env, tmp_path, listener):
+    """harvester-reports 0.2.0 signale une clé inconnue de reports-config.yaml
+    par un UserWarning : la ligne de commande le montre comme une note (une
+    fois, sans le chemin du fichier), jamais comme une trace Python ou une
+    erreur, et le rapport est rangé."""
+    conf = tmp_path / "secret-dir" / "reports-config.yaml"
+    conf.parent.mkdir()
+    conf.write_text("dc_min_vcpu: 2\nfoo_bar: 1\nzz_top: 3\n")
+    a, b = kcfile(tmp_path, "a", listener), kcfile(tmp_path, "b", listener)
+    rc, out, err = run(env, "run", "--cluster", "h1", "--kubeconfig", a, "--cluster", "h2", "--kubeconfig", b,
+                       "--config", str(conf))
+    assert rc == 0, err
+    assert json.loads(out)["report_id"]
+    assert "Warning" not in err and "warnings.warn" not in err and str(conf.parent) not in err
+    notes = [ln for ln in err.splitlines() if ln.startswith("STEP_EVENT|config|")]
+    assert notes == ["STEP_EVENT|config|done|note: reports-config.yaml: unknown config key(s) ignored: "
+                     "foo_bar, zz_top"]
+    assert all(ln.startswith("STEP_EVENT|") for ln in err.splitlines() if ln.strip())
