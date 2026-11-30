@@ -385,3 +385,14 @@ def test_failed_flag_without_its_cluster_is_refused(env, tmp_path, listener, arg
     rc, out, err = run(env, *args)
     assert rc == 2 and needle in err, (rc, err)
     assert out == "" and not (Path(env["HARVESTER_OPS_STATE_DIR"]) / "reports").exists()
+
+
+# 2.11.0 tâche 7 : un --out non inscriptible était découvert après la lecture
+# de tous les clusters, avec une trace Python
+def test_unwritable_out_refused_before_reading(env, tmp_path, listener):
+    blocker = tmp_path / "file"
+    blocker.write_text("x")
+    rc, out, err = run(env, "run", "--cluster", "h1", "--kubeconfig", kcfile(tmp_path, "a", listener),
+                       "--out", str(blocker / "sub"))
+    assert rc == 2 and "cannot write to --out" in err and "Traceback" not in err, (rc, err)
+    assert "STEP_EVENT" not in err and kubectl_calls(env) == []

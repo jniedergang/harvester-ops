@@ -21,6 +21,7 @@ sauf seuils invalides) ou rapport introuvable ; 2 usage invalide.
 """
 
 import argparse
+import errno
 import json
 import os
 import shutil
@@ -298,6 +299,14 @@ def cmd_run(args):
         names = [c["name"] for c in args.clusters]
     if args.no_store and not args.out:
         raise SystemExit("--no-store needs --out")
+    if args.out:
+        # 2.11.0 : vérifié avant toute lecture, pas après l'audit de tous les clusters
+        try:
+            Path(args.out).mkdir(parents=True, exist_ok=True)
+            if not os.access(args.out, os.W_OK | os.X_OK):
+                raise PermissionError(errno.EACCES, "permission denied")
+        except OSError as e:
+            raise SystemExit(f"cannot write to --out {args.out}: {e.strerror or e}") from None
     if args.report_id and not rs.ID_RE.match(args.report_id):
         raise SystemExit("invalid --report-id")
     if args.report_id and not args.no_store and rs.exists(_state(args), args.report_id):
