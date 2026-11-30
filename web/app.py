@@ -1253,11 +1253,22 @@ ROLE_RANK = {"viewer": 0, "operator": 1, "admin": 2}
 SECRETS_ACTION_PREFIX = "secrets:"
 
 
-def _action_hidden(label):
+def _action_hidden(label, result=None):
+    """Action cachée à la personne : liste, détail, flux, Activité."""
+    label = str(label or "")
+    if ROLE_RANK.get(current_role(), 0) >= ROLE_RANK["admin"]:
+        return False
     # relecture des corrections finales m10 : les journaux de l'agent des
     # secrets (`secrets-agent-<date>.log`, dont l'action vaut le nom) aussi
-    return (str(label or "").startswith((SECRETS_ACTION_PREFIX, "secrets-agent-"))
-            and ROLE_RANK.get(current_role(), 0) < ROLE_RANK["admin"])
+    if label.startswith((SECRETS_ACTION_PREFIX, "secrets-agent-")):
+        return True
+    # 2.11.0 (revue I-2) : l'audit d'une autre personne n'existe pas pour un
+    # lecteur ou un opérateur (portée, identités, résumé) ; auteur inconnu =
+    # caché
+    if label.startswith("report-run:"):
+        author = result.get("author") if isinstance(result, dict) else None
+        return not author or author != (_reports_author() or "-")
+    return False
 
 # Chemins réservés à `admin`. Comparés au chemin de la requête, préfixe.
 # Ce sont les gestes qui coupent un service, changent la configuration de
@@ -14379,7 +14390,7 @@ def api_status_helper(cluster, namespace):
 @requires_auth
 def api_actions_list():
     with ACTIONS_LOCK:
-        return jsonify({"actions": [a.to_dict() for a in ACTIONS.values() if not _action_hidden(a.action)]})
+        return jsonify({"actions": [a.to_dict() for a in ACTIONS.values() if not _action_hidden(a.action, a.result)]})
 
 
 @app.route("/api/action", methods=["POST"])
@@ -14425,10 +14436,10 @@ def api_action_get(run_id):
         # v1.6.5: fall back to SQLite — the run may have been GC'd from
         # memory or predate the current Flask process.
         d, _events = _actions_db_get(run_id)
-        if d and not _action_hidden(d.get("action")):
+        if d and not _action_hidden(d.get("action"), d.get("result")):
             return jsonify(d)
         abort(404)
-    if _action_hidden(run.action):
+    if _action_hidden(run.action, run.result):
         abort(404)
     return jsonify(run.to_dict())
 
@@ -14446,8 +14457,7 @@ def api_action_cancel(run_id):
                         "hint": f"cancelling this action needs the '{need}' role, "
                                 f"like starting it"}), 403
     # 2.11.0 : l'audit d'une autre personne n'existe pas pour un lecteur
-    if str(run.action).startswith("report-run:") and current_role() != "admin" \
-            and (run.result or {}).get("author") != (current_user() or "-"):
+    if _action_hidden(run.action, run.result):
         abort(404)
     _action_request_cancel(run)
     return jsonify(run.to_dict())
@@ -14513,7 +14523,7 @@ def api_stream(run_id):
         # v1.6.5: replay persisted events for runs no longer in memory so
         # the Activity "details" panel works across restarts and the 1h GC.
         d, events = _actions_db_get(run_id)
-        if not d or _action_hidden(d.get("action")):
+        if not d or _action_hidden(d.get("action"), d.get("result")):
             abort(404)
 
         def gen_db():
@@ -14523,7 +14533,7 @@ def api_stream(run_id):
 
         return Response(stream_with_context(gen_db()), mimetype="text/event-stream",
                         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
-    if _action_hidden(run.action):
+    if _action_hidden(run.action, run.result):
         abort(404)
 
     def gen():
@@ -14619,7 +14629,7 @@ def api_activity():
     nested = not filtering
 
     def keep(e):
-        return not _action_hidden(e.get("action")) and _activity_matches(e, f_cluster, f_status, f_action, f_q)
+        return not _action_hidden(e.get("action"), e.get("result")) and _activity_matches(e, f_cluster, f_status, f_action, f_q)
 
     with ACTIONS_LOCK:
         runs = list(ACTIONS.values())
@@ -14695,7 +14705,9 @@ def api_activity():
     # Valeurs proposables dans les menus de filtre : celles réellement
     # présentes, y compris pour un cluster retiré de la configuration dont
     # l'historique existe encore.
-    facets = _activity_facets()
+    # 2.11.0 (revue I-2) : la portée d'un audit (ses clusters) n'est pas
+    # proposée comme cluster en dessous de l'administrateur
+    facets = _activity_facets(report_scopes=ROLE_RANK.get(current_role(), 0) >= ROLE_RANK["admin"])
     if ROLE_RANK.get(current_role(), 0) < ROLE_RANK["admin"]:
         facets = dict(facets, actions=[a for a in facets.get("actions") or [] if not _action_hidden(a)])
     return jsonify({
@@ -14711,20 +14723,26 @@ def api_activity():
     })
 
 
-def _activity_facets():
-    """Clusters, statuts et actions présents dans l'historique."""
+def _activity_facets(report_scopes=True):
+    """Clusters, statuts et actions présents dans l'historique.
+    `report_scopes=False` : la portée des audits (`report-run:*`, leur
+    « cluster ») n'entre pas dans les clusters proposés."""
     clusters, statuses, actions = set(), set(), set()
     try:
         conn = sqlite3.connect(str(ACTIONS_DB))
         for c, s, a in conn.execute(
                 "SELECT DISTINCT cluster, status, action FROM actions"):
-            clusters.add(c); statuses.add(s); actions.add(a)
+            if report_scopes or not str(a or "").startswith("report-run:"):
+                clusters.add(c)
+            statuses.add(s); actions.add(a)
         conn.close()
     except sqlite3.Error:
         pass
     with ACTIONS_LOCK:
         for a in ACTIONS.values():
-            clusters.add(a.cluster); statuses.add(a.status); actions.add(a.action)
+            if report_scopes or not str(a.action or "").startswith("report-run:"):
+                clusters.add(a.cluster)
+            statuses.add(a.status); actions.add(a.action)
     if LOG_DIR.exists():
         for p in list(LOG_DIR.glob("*.log"))[:200]:
             m = _LOG_NAME_RE.match(p.name)
@@ -24399,9 +24417,23 @@ def _audit_cmd(sub):
     return [sys.executable, str(script), sub, f"--state-dir={_state_dir()}"]
 
 
+def _reports_author():
+    """Auteur d'un audit, comparé pour la visibilité (rapports, actions) :
+    le compte de la console, ou pour une session Rancher son utilisateur ET
+    le serveur Rancher (revue 2.11.0 M-5 : deux Rancher peuvent avoir le
+    même nom d'utilisateur, ce ne sont pas les mêmes personnes)."""
+    sess = _sso_session()
+    if sess is not None:
+        ident = getattr(sess, "ident", None) or {}
+        user = ident.get("username") if isinstance(ident, dict) else None
+        if user:
+            return f"{user}@rancher:{getattr(sess, 'server_id', None) or 'default'}"
+    return current_user() or ""
+
+
 def _reports_viewer():
-    """(compte, administrateur ?) de la personne."""
-    return current_user() or "", current_role() == "admin"
+    """(auteur, administrateur ?) de la personne."""
+    return _reports_author(), current_role() == "admin"
 
 
 def _reports_mode():
