@@ -47,6 +47,9 @@ SCREENS = [
     ("Shared resources > GPU", "#gpus", "gpus", "#gpus-host", ("gpus",)),
     ("Shared resources > Bookings", "#bookings", "bookings", "#bookings-host", ("bookings",)),
     ("Shared resources > Usage", "#usage", "usage", "#usage-host", ("usage",)),
+    # 2.11.0 : section Rapports (audits harvester-reports)
+    ("(new) Reports", "#reports", "reports", "#reports-host .rpt-list", ()),
+    ("(new) Reports > New report window", "#reports/new", "reports", ".rpt-modal", ()),
     ("KVM > Hosts (index)", "#hosts/kvm", "hosts", "#hosts-index-host .hix-card", ("kvmhosts", "kvm-hosts")),
     ("KVM > Hosts (block of one host)", "#kvm/{h}", "kvmhosts", '#kvm-hosts-host [data-kvm-host]', ()),
     ("KVM > Hosts (Test, Remove)", "#kvm/{h}/params/conn", "kvmparams", "#kvmparams-host .hp-kvm-conn", ()),

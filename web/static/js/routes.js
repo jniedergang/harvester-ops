@@ -55,7 +55,9 @@
   // 2.0.0 : vues de tous les hôtes KVM (1.96-1.100), onglets de l'index de
   // la famille KVM (#hosts/kvm) à côté du tableau des hôtes
   const KVM_FLEET_TABS = ['capacity', 'pools', 'networks'];
-  const ROOTS = ['migrations', 'gpus', 'bookings', 'usage'];
+  const ROOTS = ['migrations', 'gpus', 'bookings', 'usage', 'reports'];
+  // 2.11.0 : identifiant d'un rapport d'audit (`ar-` + 12 hexadécimaux, règle du serveur)
+  const REPORT_ID_RE = /^ar-[0-9a-f]{12}$/;
 
   // Anciens jetons -> nouvelle adresse. {L} = dernier hôte Harvester visité
   // (sinon le premier visible), {LK} = même chose pour KVM. Les jetons qui
@@ -169,6 +171,12 @@
       case 'kvm':
         if (!n || !validHost(head, rest[0])) return null;
         return hostRoute(head, rest[0], rest.slice(1));
+      // 2.11.0 : #reports, #reports/new (fenêtre de lancement), #reports/<ar-...>
+      case 'reports':
+        if (!n) return route('reports');
+        if (n !== 1) return null;
+        if (rest[0] === 'new') return route('reports', { tab: 'new' });
+        return REPORT_ID_RE.test(rest[0]) ? route('reports', { id: rest[0] }) : null;
       case 'dr':
         if (!n) return route('dr');
         if (n !== 1) return null;
@@ -237,6 +245,11 @@
           parts.push(r.kind);
           if (r.kind === 'kvm' && KVM_FLEET_TABS.includes(r.tab)) parts.push(r.tab);
         }
+        break;
+      case 'reports':
+        parts.push('reports');
+        if (r.tab === 'new') parts.push('new');
+        else if (r.id && REPORT_ID_RE.test(r.id)) parts.push(r.id);
         break;
       case 'dr':
         parts.push('dr');
