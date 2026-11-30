@@ -401,16 +401,20 @@ def test_cancel_waits_for_the_tool(env):
     """Revue 2.11.0 M-9 : l'annulation laisse l'action en cours (les gardes
     d'occupation la voient encore) jusqu'à la sortie de l'outil, qui range
     alors le statut ; `cancel_waits=False` la dirait annulée aussitôt."""
-    sleepy = json.dumps({"server": json.loads(Path(env["kcs"]["h2"]).read_text())["server"], "fake": {"sleep": 5}})
+    sleepy = json.dumps({"server": json.loads(Path(env["kcs"]["h2"]).read_text())["server"], "fake": {"sleep": 10}})
     Path(env["kcs"]["h1"]).write_text(sleepy)
     got = launch(env, ("h1",)).get_json()
-    end = time.time() + 10
+    end = time.time() + 20
     while time.time() < end and wapp.ACTIONS[got["action_id"]].proc is None:
         time.sleep(0.05)
     r = env["client"].delete(f"/api/action/{got['action_id']}")
-    body = r.get_json()
-    assert body["status"] == "running" and body["cancel_requested"] is True, body
-    assert wait(got["action_id"]).status == "cancelled"
+    assert r.get_json()["cancel_requested"] is True
+    run = wait(got["action_id"])
+    assert run.status == "cancelled"
+    # l'action est passée par « annulation demandée » avant que l'outil ne
+    # sorte (la réponse elle-même peut déjà dire « cancelled » : l'outil sort vite)
+    sts = [e.get("status") for e in run.events if e.get("type") == "status"]
+    assert "cancel-requested" in sts and sts.index("cancel-requested") < sts.index("cancelled"), sts
 
 
 def test_label_starting_with_a_dash(env):
