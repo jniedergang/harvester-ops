@@ -166,7 +166,8 @@ install_scripts() {
     ln -sf "$PREFIX/harvester-artefacts.py" "$PREFIX/harvester-artefacts"
     ln -sf "$PREFIX/harvester-registry.py" "$PREFIX/harvester-registry"
     ln -sf "$PREFIX/harvester-secrets.py" "$PREFIX/harvester-secrets"
-    ok "Scripts installed: harvester-{shutdown,startup,status,vm-transfer,forklift,capi,network,resources,baremetal,containers,kvm,gpus,bookings,replication,folders,plans,artefacts,registry,secrets}"
+    ln -sf "$PREFIX/harvester-audit.py" "$PREFIX/harvester-audit"
+    ok "Scripts installed: harvester-{shutdown,startup,status,vm-transfer,forklift,capi,network,resources,baremetal,containers,kvm,gpus,bookings,replication,folders,plans,artefacts,registry,secrets,audit}"
 }
 
 # -----------------------------------------------------------------------------

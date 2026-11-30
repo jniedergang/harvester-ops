@@ -1,0 +1,408 @@
+#!/usr/bin/env python3
+"""Audits en lecture seule des VMs d'un ou de plusieurs clusters Harvester
+(harvester-reports), rangés dans le répertoire d'état de la console.
+
+    harvester-audit check  (--cluster NOM [--kubeconfig F])... [--json]
+    harvester-audit run    (--cluster NOM [--kubeconfig F])... [--no-guest]
+                           [--config F] [--label TEXTE] [--out DIR] [--no-store]
+                           [--author LOGIN --role R --mode M] [--report-id ar-...] [--id=<action>]
+    harvester-audit run    --bundle CHEMIN --cluster-name NOM [...]
+    harvester-audit list   [--scope SCOPE_ID] [--json]
+    harvester-audit export --id ar-... --file report.html|report.json|vms.csv|findings.csv --out F
+    harvester-audit delete --id ar-... [--action-id=<action>]
+
+`--kubeconfig` suit le `--cluster` qui le précède ; sans lui, le kubeconfig
+de la console pour ce cluster (configuration `HARVESTER_OPS_CONFIG`).
+Jamais `KUBECONFIG` ni `~/.kube`. Rien n'est écrit sur un cluster.
+
+Codes de sortie : 0 tous les clusters lus sans erreur ; 3 rapport rangé avec
+au moins une erreur ; 1 aucune lecture possible (rapport rangé quand même,
+sauf seuils invalides) ou rapport introuvable ; 2 usage invalide.
+"""
+
+import argparse
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+from pathlib import Path
+from urllib.parse import urlparse
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+
+import audit_reports as ar  # noqa: E402
+import cluster_decl  # noqa: E402
+import reports_store as rs  # noqa: E402
+
+EXIT_OK, EXIT_NONE, EXIT_USAGE, EXIT_PARTIAL = 0, 1, 2, 3
+MAX_CLUSTERS = 20
+MODES = ("sso", "delegated", "console", "cli")
+ROLES = ("viewer", "operator", "admin")
+
+
+def step(sid, status, msg=""):
+    clean = " ".join(str(msg).split())
+    sys.stderr.write(f"STEP_EVENT|{sid}|{status}|{clean}\n")
+    sys.stderr.flush()
+
+
+class _Cluster(argparse.Action):
+    def __call__(self, parser, ns, value, option_string=None):
+        ns.clusters = list(ns.clusters or []) + [{"name": value, "kc": None, "failed": None}]
+
+
+class _Kubeconfig(argparse.Action):
+    def __call__(self, parser, ns, value, option_string=None):
+        if not ns.clusters:
+            parser.error("--kubeconfig must follow the --cluster it belongs to")
+        if ns.clusters[-1]["kc"]:
+            parser.error(f"two --kubeconfig for cluster {ns.clusters[-1]['name']}")
+        ns.clusters[-1]["kc"] = value
+
+
+def _failed_pairs(values):
+    out = {}
+    for v in values or []:
+        name, _, code = v.partition("=")
+        if code not in ar.CONSOLE_CODES:
+            raise SystemExit(f"--failed expects NAME=CODE with a console code, got {v!r}")
+        out[name] = code
+    return out
+
+
+def _console_kubeconfig(name):
+    """Kubeconfig de la console pour un cluster de la configuration, ou None."""
+    import kube
+    try:
+        return (kube.cluster_config(name) or {}).get("kubeconfig")
+    except SystemExit:
+        return None
+
+
+def _endpoint(kc):
+    """(hôte, port) du serveur d'API d'un kubeconfig, ou None."""
+    try:
+        out = subprocess.run(["kubectl", "--kubeconfig", kc, "config", "view", "--minify", "-o",
+                              "jsonpath={.clusters[0].cluster.server}"], capture_output=True, text=True,
+                             timeout=10, env=_kubectl_env())
+    except (OSError, subprocess.SubprocessError):
+        return None
+    u = urlparse(out.stdout.strip())
+    if not u.hostname:
+        return None
+    return u.hostname, u.port or (443 if u.scheme == "https" else 80)
+
+
+def _state(args):
+    """Répertoire d'état : `--state-dir` (la console le passe), sinon celui
+    de l'environnement de la console."""
+    sd = getattr(args, "state_dir", None)
+    return Path(os.path.abspath(sd)) if sd else cluster_decl.state_dir()
+
+
+def _kubectl_env():
+    home = Path(os.environ.get("HARVESTER_OPS_WORK_DIR") or cluster_decl.state_dir()) / ".audit-kube"
+    return {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home), "LANG": "C.UTF-8"}
+
+
+def reachable(kc, timeout=2.0):
+    """Sonde TCP de 2 s du serveur d'API (même règle que la console)."""
+    ep = _endpoint(kc)
+    if ep is None:
+        return False
+    try:
+        with socket.create_connection(ep, timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def can_list(kc, timeout=10):
+    """{sorte: True/False} : `kubectl auth can-i list <sorte> -A`."""
+    out = {}
+    for kind, res in ar.KINDS.items():
+        try:
+            p = subprocess.run(["kubectl", "--kubeconfig", kc, "auth", "can-i", "list", res, "-A"],
+                               capture_output=True, text=True, timeout=timeout, env=_kubectl_env())
+            out[kind] = p.stdout.strip() == "yes"
+        except (OSError, subprocess.SubprocessError):
+            out[kind] = False
+    return out
+
+
+def _resolve(args):
+    """Clusters demandés avec leur kubeconfig (ou leur code d'échec)."""
+    failed = _failed_pairs(getattr(args, "failed", None))
+    seen = set()
+    for c in args.clusters:
+        if not cluster_decl.NAME_RE.match(c["name"]):
+            raise SystemExit(f"invalid cluster name: {c['name']!r}")
+        if c["name"] in seen:
+            raise SystemExit(f"cluster given twice: {c['name']}")
+        seen.add(c["name"])
+        if c["name"] in failed:
+            c["failed"] = failed[c["name"]]
+            c["kc"] = None              # jamais de repli sur la console pour une personne
+            continue
+        if not c["kc"]:
+            c["kc"] = _console_kubeconfig(c["name"])
+            if not c["kc"]:
+                c["failed"] = "kubeconfig_unavailable"
+    return args.clusters
+
+
+# ---------------------------------------------------------------------------
+# check
+# ---------------------------------------------------------------------------
+
+def cmd_check(args):
+    out = []
+    for c in _resolve(args):
+        row = {"cluster": c["name"], "reachable": False, "can_list": {}, "not_evaluable": [], "warnings": []}
+        if c["failed"]:
+            row["warnings"].append(c["failed"])
+        elif not reachable(c["kc"]):
+            row["warnings"].append("cluster_unreachable")
+        else:
+            row["reachable"] = True
+            row["can_list"] = can_list(c["kc"])
+            if not all(row["can_list"].values()):
+                row["warnings"].append("partial_rights")
+        row["not_evaluable"] = ar.not_evaluable(row["can_list"] or {k: False for k in ar.KINDS})
+        out.append(row)
+    if args.json:
+        print(json.dumps({"clusters": out}))
+    else:
+        for r in out:
+            print(f"{r['cluster']}: {'reachable' if r['reachable'] else 'not reachable'}"
+                  + (f", warnings: {', '.join(r['warnings'])}" if r["warnings"] else "")
+                  + f", not evaluable: {len(r['not_evaluable'])} rules")
+    return EXIT_OK
+
+
+# ---------------------------------------------------------------------------
+# run
+# ---------------------------------------------------------------------------
+
+def _progress(name):
+    started = []
+
+    def cb(stage, message):
+        if not started:
+            started.append(1)
+        step(f"audit:{name}", "running", f"{stage}: {message}")
+    return cb
+
+
+def _audit_all(args, conf):
+    results = []
+    if args.bundle:
+        targets = [{"name": args.cluster_name, "kc": None, "failed": None, "bundle": args.bundle}]
+    else:
+        targets = _resolve(args)
+    for c in targets:
+        sid = f"audit:{c['name']}"
+        step(sid, "running", "starting")
+        if c.get("failed"):
+            d = ar.failed_cluster(c["name"], c["failed"], c["failed"].replace("_", " "))
+        elif not c.get("bundle") and not reachable(c["kc"]):
+            d = ar.failed_cluster(c["name"], "cluster_unreachable", "the API server did not answer within 2 s")
+        else:
+            d = ar.audit_cluster(c["name"], kubeconfig=c["kc"], bundle=c.get("bundle"),
+                                 guest=not args.no_guest, config=args.config, timeout=conf["kubectl_timeout_s"],
+                                 progress=_progress(c["name"]), work_dir=os.environ.get("HARVESTER_OPS_WORK_DIR"))
+        state = ar.cluster_state(d)
+        codes = sorted({e["code"] for e in d.get("errors") or []})
+        msg = f"{len(d.get('vms') or [])} VMs, {len(d.get('findings') or [])} findings"
+        if codes:
+            msg += "; errors: " + ", ".join(codes)
+        step(sid, "error" if state == "error" else "done", msg)
+        results.append(d)
+    return results
+
+
+def cmd_run(args):
+    if args.bundle:
+        if not args.cluster_name or args.clusters:
+            raise SystemExit("--bundle needs --cluster-name and no --cluster")
+        names = [args.cluster_name]
+    else:
+        if not args.clusters:
+            raise SystemExit("give at least one --cluster")
+        if len(args.clusters) > MAX_CLUSTERS:
+            raise SystemExit(f"at most {MAX_CLUSTERS} clusters in one report")
+        names = [c["name"] for c in args.clusters]
+    if args.no_store and not args.out:
+        raise SystemExit("--no-store needs --out")
+    if args.report_id and not rs.ID_RE.match(args.report_id):
+        raise SystemExit("invalid --report-id")
+    ok, version, mode = ar.available()
+    if not ok:
+        step("audit", "error", "harvester-reports is not installed")
+        return EXIT_NONE
+    state = _state(args)
+    conf = rs.settings(state)
+    config = args.config
+    if config is None and (state / "reports-config.yaml").is_file():
+        config = str(state / "reports-config.yaml")
+    args.config = config
+    try:
+        results = _audit_all(args, conf)
+    except ar.ConfigInvalid as e:
+        step("audit", "error", f"config_invalid: {e}")
+        return EXIT_NONE
+    step("merge", "running", f"{len(results)} clusters")
+    result = ar.combine(results)
+    step("merge", "done", "")
+    step("render", "running", "")
+    files = ar.render(result)
+    summ = ar.summary(result)
+    step("render", "done", f"{summ['total']['vms']} VMs")
+    scope, scope_id = rs.scope_of(names)
+    rid = args.report_id or rs.new_id()
+    meta = {"created_at": result.get("generated_at") or "", "author": args.author or os.environ.get("USER") or "cli",
+            "role": args.role or "admin", "mode": args.mode or "cli", "clusters": names, "scope": scope,
+            "scope_id": scope_id, "guest": not args.no_guest, "label": (args.label or "")[:80],
+            "summary": summ, "action_id": args.id or None, "tool_version": summ["tool_version"] or version or "",
+            "library_mode": mode, "schema_version": ar.SCHEMA_VERSION,
+            "source": "bundle" if args.bundle else "live", "identities": {}}
+    for pair in args.identity or []:
+        n, _, who = pair.partition("=")
+        if n in names:
+            meta["identities"][n] = who[:120]
+    if args.out:
+        out = Path(args.out)
+        out.mkdir(parents=True, exist_ok=True)
+        for name, text in files.items():
+            (out / name).write_text(text, encoding="utf-8")
+    if not args.no_store:
+        step("store", "running", "")
+        try:
+            rs.save(state, rid, files, meta)
+        except rs.ReportTooLarge:
+            step("store", "error", "report_too_large: the report is over 64 MiB and was not stored")
+            return EXIT_NONE
+        removed = rs.apply_retention(state, conf)
+        step("store", "done", rid + (f"; {len(removed)} older reports removed" if removed else ""))
+    print(json.dumps({"report_id": None if args.no_store else rid, "summary": summ}))
+    if summ["total"]["vms"] == 0 and all(c["state"] == "error" for c in summ["clusters"]):
+        return EXIT_NONE
+    if summ["total"]["errors"]:
+        return EXIT_PARTIAL
+    return EXIT_OK
+
+
+# ---------------------------------------------------------------------------
+# list, export, delete
+# ---------------------------------------------------------------------------
+
+def cmd_list(args):
+    metas = rs.list_reports(_state(args), None, True, args.scope)
+    if args.json:
+        print(json.dumps({"reports": metas}))
+    else:
+        for m in metas:
+            t = (m.get("summary") or {}).get("total") or {}
+            print(f"{m['id']}  {m.get('created_at', '')}  {','.join(m.get('clusters') or [])}  "
+                  f"{t.get('vms', 0)} VMs  {t.get('critical', 0)} critical  {t.get('errors', 0)} errors")
+    return EXIT_OK
+
+
+def cmd_export(args):
+    if not rs.ID_RE.match(args.id or ""):
+        print("invalid report id", file=sys.stderr)
+        return EXIT_USAGE
+    data = rs.read_bytes(_state(args), args.id, args.file, None, True)
+    if data is None:
+        print("report or file not found", file=sys.stderr)
+        return EXIT_NONE
+    Path(args.out).write_bytes(data)
+    return EXIT_OK
+
+
+def cmd_delete(args):
+    if not rs.ID_RE.match(args.id or ""):
+        step("delete", "error", "invalid report id")
+        return EXIT_USAGE
+    if not rs.delete(_state(args), args.id):
+        step("delete", "error", f"{args.id}: no such report")
+        return EXIT_NONE
+    step("delete", "done", f"{args.id} deleted")
+    return EXIT_OK
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="harvester-audit", allow_abbrev=False, description=__doc__.split("\n\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    parsers = []
+
+    def clusters(sp):
+        sp.add_argument("--cluster", action=_Cluster, dest="cluster_marker", metavar="NAME")
+        sp.add_argument("--kubeconfig", action=_Kubeconfig, dest="kubeconfig_marker", metavar="FILE")
+        sp.add_argument("--failed", action="append", metavar="NAME=CODE",
+                        help="cluster not read (console code), for example kubeconfig_unavailable")
+        sp.set_defaults(clusters=[])
+
+    sp = sub.add_parser("check", allow_abbrev=False)
+    parsers.append(sp)
+    clusters(sp)
+    sp.add_argument("--json", action="store_true")
+    sp.set_defaults(fn=cmd_check)
+
+    sp = sub.add_parser("run", allow_abbrev=False)
+    parsers.append(sp)
+    clusters(sp)
+    sp.add_argument("--bundle")
+    sp.add_argument("--cluster-name")
+    sp.add_argument("--no-guest", action="store_true")
+    sp.add_argument("--config")
+    sp.add_argument("--label")
+    sp.add_argument("--out")
+    sp.add_argument("--no-store", action="store_true")
+    sp.add_argument("--author")
+    sp.add_argument("--role", choices=ROLES)
+    sp.add_argument("--mode", choices=MODES)
+    sp.add_argument("--identity", action="append", metavar="CLUSTER=WHO",
+                    help="identity presented to the cluster, recorded in the report (never a token)")
+    sp.add_argument("--report-id")
+    sp.add_argument("--id", help="action id (links the report to the Activity)")
+    sp.set_defaults(fn=cmd_run)
+
+    sp = sub.add_parser("list", allow_abbrev=False)
+    parsers.append(sp)
+    sp.add_argument("--scope")
+    sp.add_argument("--json", action="store_true")
+    sp.set_defaults(fn=cmd_list)
+
+    sp = sub.add_parser("export", allow_abbrev=False)
+    parsers.append(sp)
+    sp.add_argument("--id", required=True)
+    sp.add_argument("--file", required=True, choices=rs.FILES)
+    sp.add_argument("--out", required=True)
+    sp.set_defaults(fn=cmd_export)
+
+    sp = sub.add_parser("delete", allow_abbrev=False)
+    parsers.append(sp)
+    sp.add_argument("--id", required=True)
+    sp.add_argument("--action-id")
+    sp.set_defaults(fn=cmd_delete)
+
+    for sp in parsers:
+        sp.add_argument("--state-dir", help="console state directory (reports are stored under it)")
+    try:
+        args = ap.parse_args(argv)
+    except SystemExit as e:
+        return EXIT_USAGE if e.code else EXIT_OK
+    try:
+        return args.fn(args)
+    except SystemExit as e:
+        if isinstance(e.code, str):
+            print(e.code, file=sys.stderr)
+            return EXIT_USAGE
+        raise
+
+
+if __name__ == "__main__":
+    sys.exit(main())
