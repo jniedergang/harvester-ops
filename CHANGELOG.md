@@ -101,14 +101,20 @@ This file summarises each minor release; per-patch detail lives in `git log`.
 
 ### Internal
 - `bin/lib/audit_reports.py` is the only importer of `harvester_reports`
-  (0.2.0 API, with a 0.1.0 command line fallback kept for an image without
-  the wheel); `bin/lib/reports_store.py` stores and retains reports;
+  (0.2.0 API). It imports the wheel only after checking at run time that its
+  file name carries the pinned version and its sha256 equals the pin;
+  `HARVESTER_OPS_REPORTS_WHEEL` names another wheel, checked the same way,
+  and `HARVESTER_OPS_REPORTS_WHEEL_UNVERIFIED` (development only, logged as
+  a warning) skips the check. A 0.1.0 command line fallback
+  (`harvester-reports.pyz`) is still read when someone places it in
+  `web/vendor/` or names it by `HARVESTER_REPORTS_PYZ`; it is not packaged
+  and not verified; `bin/lib/reports_store.py` stores and retains reports;
   `web/static/js/reports.js` draws the section (117 strings in five
   languages).
 - The fake library of the tests raises like the released 0.2.0 (optional
   `code`, `ConfigError` for a missing kubeconfig, strict `from_dict`);
-  contract tests marked `real_library` run against the real wheel when it is
-  in `web/vendor/` or given by `HARVESTER_REPORTS_WHEEL`.
+  contract tests marked `real_library` run against the real wheel when the
+  pinned one is in `web/vendor/` or given by `HARVESTER_OPS_REPORTS_WHEEL`.
 
 ### Tests
 - API: adapter (0.2.0 and 0.1.0 modes, failed clusters, typed errors,

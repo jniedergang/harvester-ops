@@ -296,7 +296,7 @@ def installed(tmp_path):
     return lib, vendor
 
 
-def _probe(tmp_path, lib, **env):
+def _probe(tmp_path, lib, stderr=False, **env):
     import os
     import subprocess
     code = ("import json, sys; sys.path.insert(0, %r); import audit_reports as ar; "
@@ -306,14 +306,123 @@ def _probe(tmp_path, lib, **env):
     p = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, env=e, cwd=str(tmp_path),
                        timeout=60)
     assert p.returncode == 0, p.stderr
-    return json.loads(p.stdout)
+    return (json.loads(p.stdout), p.stderr) if stderr else json.loads(p.stdout)
+
+
+REAL_WHEEL = ROOT / "web" / "vendor" / f"harvester_reports-{ar.HARVESTER_REPORTS_VERSION}-py3-none-any.whl"
 
 
 def test_installed_layout_finds_the_wheel(installed, tmp_path):
+    """La roue épinglée (vraie, sa somme est l'épingle) dans web/vendor."""
+    import shutil
+    if not REAL_WHEEL.is_file():
+        pytest.skip("pinned harvester-reports wheel not in web/vendor (make vendor-reports)")
     lib, vendor = installed
-    _wheel_of_fake(vendor / "harvester_reports-0.2.0-py3-none-any.whl")
+    shutil.copy(REAL_WHEEL, vendor / REAL_WHEEL.name)
     got = _probe(tmp_path, lib)
+    assert got["available"] == [True, ar.HARVESTER_REPORTS_VERSION, "api"]
+
+
+def test_installed_layout_refuses_a_wheel_off_the_pin(installed, tmp_path):
+    """Revue finale m1 : une roue au bon nom mais d'une autre somme n'est
+    jamais importée ; le journal le dit."""
+    lib, vendor = installed
+    _wheel_of_fake(vendor / f"harvester_reports-{ar.HARVESTER_REPORTS_VERSION}-py3-none-any.whl")
+    got, err = _probe(tmp_path, lib, stderr=True)
+    assert got["available"] == [False, None, None]
+    assert "sha256" in err and "pin" in err
+
+
+def test_installed_layout_dev_override_is_loud(installed, tmp_path):
+    """Revue finale m1 : surcharge de développement sans vérification,
+    explicite et signalée."""
+    lib, _vendor = installed
+    whl = _wheel_of_fake(tmp_path / "harvester_reports-0.2.0-py3-none-any.whl")
+    got, err = _probe(tmp_path, lib, stderr=True, **{ar.UNVERIFIED_WHEEL_ENV: str(whl)})
     assert got["available"] == [True, "0.2.0", "api"]
+    assert "UNVERIFIED" in err and ar.UNVERIFIED_WHEEL_ENV in err
+
+
+# ---------------------------------------------------------------------------
+# Revue finale 2.11.0 m1 : roue vérifiée à l'exécution (nom, version, somme)
+# ---------------------------------------------------------------------------
+def test_runtime_pin_equals_the_build_pin():
+    env = {}
+    for line in (ROOT / "scripts" / "embedded-providers.env").read_text().splitlines():
+        if "=" in line and not line.lstrip().startswith("#"):
+            k, v = line.split("=", 1)
+            env[k.strip()] = v.strip()
+    assert ar.HARVESTER_REPORTS_VERSION == env["HARVESTER_REPORTS_VERSION"]
+    assert ar.HARVESTER_REPORTS_SHA256 == env["HARVESTER_REPORTS_SHA256"]
+
+
+def _sha(p):
+    import hashlib
+    return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+
+
+@pytest.fixture()
+def vendor(tmp_path, monkeypatch):
+    d = tmp_path / "vendor"
+    d.mkdir()
+    monkeypatch.setattr(ar, "_vendor_dirs", lambda: [d])
+    for k in (ar.WHEEL_ENV, ar.UNVERIFIED_WHEEL_ENV, "HARVESTER_REPORTS_WHEEL"):
+        monkeypatch.delenv(k, raising=False)
+    return d
+
+
+@pytest.mark.parametrize("label,files,pin_of,pin_version,want", [
+    ("pinned wheel", ["0.2.0"], "0.2.0", "0.2.0", "0.2.0"),
+    ("right name, other sum", ["0.2.0"], None, "0.2.0", None),
+    ("pinned sum under another version name", ["0.3.0"], "0.3.0", "0.2.0", None),
+    ("pin is the newer one (0.10.0 after 0.9.0)", ["0.9.0", "0.10.0"], "0.10.0", "0.10.0", "0.10.0"),
+    ("pin is the older one", ["0.9.0", "0.10.0"], "0.9.0", "0.9.0", "0.9.0"),
+    ("not a wheel name", ["0.2.0.dev1"], "0.2.0.dev1", "0.2.0", None),
+])
+def test_wheel_verified_against_the_pin(vendor, monkeypatch, label, files, pin_of, pin_version, want):
+    paths = {v: _wheel_of_fake(vendor / f"harvester_reports-{v}-py3-none-any.whl") for v in files}
+    for i, v in enumerate(files):                              # sommes distinctes
+        with open(paths[v], "ab") as f:
+            f.write(b"\0" * (i + 1))
+    monkeypatch.setattr(ar, "HARVESTER_REPORTS_VERSION", pin_version)
+    monkeypatch.setattr(ar, "HARVESTER_REPORTS_SHA256", _sha(paths[pin_of]) if pin_of else "f" * 64)
+    got = ar._wheel()
+    assert (got and got.name) == (want and f"harvester_reports-{want}-py3-none-any.whl"), label
+
+
+def test_runtime_override_is_verified_too(vendor, tmp_path, monkeypatch):
+    whl = _wheel_of_fake(tmp_path / "harvester_reports-0.2.0-py3-none-any.whl")
+    monkeypatch.setattr(ar, "HARVESTER_REPORTS_VERSION", "0.2.0")
+    monkeypatch.setattr(ar, "HARVESTER_REPORTS_SHA256", "f" * 64)
+    monkeypatch.setenv(ar.WHEEL_ENV, str(whl))
+    assert ar._wheel() is None
+    monkeypatch.setattr(ar, "HARVESTER_REPORTS_SHA256", _sha(whl))
+    assert ar._wheel() == whl
+
+
+def test_build_variable_is_not_read_at_run_time(vendor, tmp_path, monkeypatch):
+    """HARVESTER_REPORTS_WHEEL désigne la source vérifiée du paquet : la
+    console ne la lit plus (une roue posée par elle serait prise sans
+    contrôle)."""
+    assert ar.WHEEL_ENV != "HARVESTER_REPORTS_WHEEL" and ar.UNVERIFIED_WHEEL_ENV != "HARVESTER_REPORTS_WHEEL"
+    whl = _wheel_of_fake(tmp_path / "harvester_reports-0.2.0-py3-none-any.whl")
+    monkeypatch.setenv("HARVESTER_REPORTS_WHEEL", str(whl))
+    monkeypatch.setattr(ar, "HARVESTER_REPORTS_SHA256", _sha(whl))
+    assert ar._wheel() is None
+
+
+def test_unverified_wheel_never_reaches_sys_path(vendor, monkeypatch):
+    whl = _wheel_of_fake(vendor / f"harvester_reports-{ar.HARVESTER_REPORTS_VERSION}-py3-none-any.whl")
+    for m in [m for m in sys.modules if m == "harvester_reports" or m.startswith("harvester_reports.")]:
+        monkeypatch.delitem(sys.modules, m)
+    monkeypatch.setattr(sys, "path", [p for p in sys.path if "fake_harvester_reports" not in p
+                                      and "harvester_reports-" not in p])
+    try:
+        import harvester_reports  # noqa: F401
+        pytest.skip("harvester_reports installed in this interpreter")
+    except ImportError:
+        pass
+    assert ar._lib() is None and str(whl) not in sys.path
 
 
 def test_installed_layout_finds_the_pyz_fallback(installed, tmp_path):
@@ -376,15 +485,16 @@ def test_fake_from_dict_is_strict_like_the_wheel(fake):
 # ---------------------------------------------------------------------------
 @pytest.fixture()
 def real_lib(monkeypatch):
-    """La vraie bibliothèque : installée, roue de HARVESTER_REPORTS_WHEEL ou
-    roue embarquée dans web/vendor. Le faux module n'est jamais pris."""
+    """La vraie bibliothèque : installée, ou roue épinglée (vérifiée) de
+    web/vendor ou de HARVESTER_OPS_REPORTS_WHEEL. Le faux module n'est
+    jamais pris."""
     for m in [m for m in sys.modules if m == "harvester_reports" or m.startswith("harvester_reports.")]:
         monkeypatch.delitem(sys.modules, m)
     monkeypatch.setattr(sys, "path", [p for p in sys.path if "fake_harvester_reports" not in p])
     lib = ar._lib()
     if lib is None:
-        pytest.skip("real harvester-reports 0.2.0 not installed and no wheel in web/vendor or "
-                    "HARVESTER_REPORTS_WHEEL (task 2 embeds it); contract not checked")
+        pytest.skip("real harvester-reports 0.2.0 not installed and no pinned wheel in web/vendor or "
+                    "HARVESTER_OPS_REPORTS_WHEEL (make vendor-reports); contract not checked")
     if "fake_harvester_reports" in (getattr(lib, "__file__", "") or ""):
         pytest.skip("only the fake library is importable")
     yield lib

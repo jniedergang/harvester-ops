@@ -44,9 +44,15 @@ pip install --no-index --find-links web/vendor --no-deps --require-hashes -r web
 ```
 
 The console and `harvester-audit` read the wheel from `web/vendor/` when the
-package is not installed. To move to a new version, change both variables
-and `web/requirements-embedded.txt`, then run `make vendor-reports`;
-`tests/api/test_reports_vendor_2110.py` checks that they agree. At release
+package is not installed, and import it only if its file name carries the
+pinned version and its sha256 equals the pin (checked at run time).
+`HARVESTER_OPS_REPORTS_WHEEL=<file>` points them to another wheel, checked
+the same way. `HARVESTER_OPS_REPORTS_WHEEL_UNVERIFIED=<file>` skips the
+check, for development only; the console logs a warning when it is set.
+To move to a new version, change both variables, the two constants at the
+top of `bin/lib/audit_reports.py` and `web/requirements-embedded.txt`, then
+run `make vendor-reports`; `tests/api/test_reports_vendor_2110.py` and
+`tests/api/test_audit_reports_2110.py` check that they agree. At release
 time, `python3 -m pytest tests/api/test_reports_vendor_2110.py --live -k published`
 compares the published wheel with the pin.
 

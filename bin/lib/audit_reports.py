@@ -4,9 +4,19 @@ Rien d'autre dans la console n'importe `harvester_reports`. Deux modes :
 
 - `api` : la bibliothèque 0.2.0 (audit, merge, render_*, AuditResult) est
   importable (roue embarquée dans l'image) ;
-- `cli` : repli 0.1.0 (point 357) : `harvester-reports.pyz` épinglé, lancé
-  avec un environnement minimal, son `report.json` converti dans la forme
-  de `to_dict` ; HTML gardé par cluster, CSV fusionnés par la console.
+- `cli` : repli 0.1.0 (point 357) : `harvester-reports.pyz`, lancé avec un
+  environnement minimal, son `report.json` converti dans la forme de
+  `to_dict` ; HTML gardé par cluster, CSV fusionnés par la console. Ce
+  fichier n'est PAS livré (package.sh ne le prend pas) ni vérifié : il ne
+  sert que si un opérateur le pose lui-même dans `web/vendor/` ou le nomme
+  par HARVESTER_REPORTS_PYZ (transition, essais).
+
+La roue n'est importée qu'après vérification à l'exécution (revue finale
+2.11.0 m1) : nom `harvester_reports-<version>-py3-none-any.whl`, version
+égale à HARVESTER_REPORTS_VERSION et SHA-256 égal à l'épingle, les mêmes
+que `scripts/embedded-providers.env` (test). HARVESTER_OPS_REPORTS_WHEEL
+désigne une autre roue, vérifiée de même ; HARVESTER_OPS_REPORTS_WHEEL_UNVERIFIED
+(développement seulement) en prend une sans contrôle, signalé au journal.
 
 Un cluster en échec ne lève jamais : il devient un ClusterAudit d'erreur
 (codes de la console ci-dessous). Seul un `ConfigError` de la bibliothèque
@@ -19,9 +29,11 @@ Voir docs/design/2026-11-30-rapports-2110-plan.md (tâche 3).
 
 import csv
 import datetime
+import hashlib
 import html
 import io
 import json
+import logging
 import os
 import re
 import shutil
@@ -42,7 +54,17 @@ SEVERITIES = ("critical", "warning", "info")
 VM_KIND = "VirtualMachine"
 MESSAGE_MAX = 300
 PYZ_ENV = "HARVESTER_REPORTS_PYZ"
-WHEEL_ENV = "HARVESTER_REPORTS_WHEEL"
+# Épingle de la roue, recopiée de scripts/embedded-providers.env (absent de
+# l'image) ; tests/api/test_audit_reports_2110.py vérifie l'égalité.
+HARVESTER_REPORTS_VERSION = "0.2.0"
+HARVESTER_REPORTS_SHA256 = "a6e979b17749d2f6f6272b657befeef7362f3dea6eabe9a3ec8bc1362de1017d"
+# HARVESTER_REPORTS_WHEEL reste la source vérifiée du paquet (package.sh) ;
+# à l'exécution, des noms à part.
+WHEEL_ENV = "HARVESTER_OPS_REPORTS_WHEEL"
+UNVERIFIED_WHEEL_ENV = "HARVESTER_OPS_REPORTS_WHEEL_UNVERIFIED"
+WHEEL_RE = re.compile(r"^harvester_reports-(\d+(?:\.\d+)*)-py3-none-any\.whl$")
+log = logging.getLogger("harvester_ops.reports")
+_WARNED = set()
 CLI_HTML_RE = re.compile(r"^report-[a-zA-Z0-9][a-zA-Z0-9._-]{0,60}\.html$")
 
 
@@ -70,17 +92,57 @@ def _vendor_dirs():
     return [d / "vendor" for d in web_loader.web_dirs()]
 
 
+def _warn_once(key, msg, *args):
+    if key not in _WARNED:
+        _WARNED.add(key)
+        log.warning(msg, *args)
+
+
+def _wheel_version(path):
+    """Version tirée du nom de la roue (tuple d'entiers), ou None."""
+    m = WHEEL_RE.match(Path(path).name)
+    return tuple(int(x) for x in m.group(1).split(".")) if m else None
+
+
+def _wheel_verified(path):
+    """Vrai si la roue porte la version épinglée et le SHA-256 épinglé."""
+    pin = tuple(int(x) for x in HARVESTER_REPORTS_VERSION.split("."))
+    if _wheel_version(path) != pin:
+        _warn_once(("version", str(path)), "harvester-reports wheel %s ignored: not version %s (pin)",
+                   Path(path).name, HARVESTER_REPORTS_VERSION)
+        return False
+    h = hashlib.sha256()
+    try:
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+    except OSError as e:
+        _warn_once(("read", str(path)), "harvester-reports wheel %s ignored: unreadable (%s)",
+                   Path(path).name, type(e).__name__)
+        return False
+    if h.hexdigest() != HARVESTER_REPORTS_SHA256:
+        _warn_once(("sha", str(path)), "harvester-reports wheel %s ignored: sha256 %s differs from the pin %s",
+                   Path(path).name, h.hexdigest()[:12], HARVESTER_REPORTS_SHA256[:12])
+        return False
+    return True
+
+
 def _wheel():
-    """La roue harvester-reports embarquée (variable HARVESTER_REPORTS_WHEEL,
-    sinon `web/vendor/harvester_reports-*.whl` de la racine), ou None."""
+    """La roue harvester-reports à importer, ou None : la roue épinglée
+    (version et SHA-256) de HARVESTER_OPS_REPORTS_WHEEL, sinon de
+    `web/vendor/` (plus haute version d'abord). Surcharge de développement
+    HARVESTER_OPS_REPORTS_WHEEL_UNVERIFIED : prise sans contrôle, signalée."""
+    dev = os.environ.get(UNVERIFIED_WHEEL_ENV)
+    if dev:
+        _warn_once(("dev", dev), "UNVERIFIED harvester-reports wheel %s from %s: development only, "
+                   "never in production", Path(dev).name, UNVERIFIED_WHEEL_ENV)
+        return Path(dev) if Path(dev).is_file() else None
     if os.environ.get(WHEEL_ENV):
-        p = Path(os.environ[WHEEL_ENV])
-        return p if p.is_file() else None
-    for d in _vendor_dirs():
-        found = sorted(d.glob("harvester_reports-*.whl")) if d.is_dir() else []
-        if found:
-            return found[-1]
-    return None
+        cands = [Path(os.environ[WHEEL_ENV])]
+    else:
+        cands = [p for d in _vendor_dirs() if d.is_dir() for p in d.glob("harvester_reports-*.whl")]
+    cands = sorted((p for p in cands if p.is_file()), key=lambda p: _wheel_version(p) or (), reverse=True)
+    return next((p for p in cands if _wheel_verified(p)), None)
 
 
 def _lib():
