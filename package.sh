@@ -55,7 +55,7 @@ mkdir -p "$WORK_DIR"
 # 1. Wheels for offline pip install
 # -----------------------------------------------------------------------------
 if [[ "$SKIP_WHEELS" == "1" ]]; then
-    warn "SKIP_WHEELS=1 — not bundling Python wheels"
+    warn "SKIP_WHEELS=1: not bundling Python wheels (nor harvester-reports, the image has no Reports section)"
 else
     info "Downloading Python wheels for offline install (cp311/manylinux)..."
     rm -rf web/vendor
@@ -69,7 +69,18 @@ else
         --only-binary=:all: --implementation cp --python-version 3.11 \
         --platform manylinux2014_x86_64 --platform manylinux_2_28_x86_64 \
         >/dev/null
+    # 2.11.0 : harvester-reports n'est pas sur PyPI ; sa roue vient de la
+    # release GitHub et n'est posée que si elle a la somme épinglée dans
+    # scripts/embedded-providers.env (HARVESTER_REPORTS_WHEEL = roue locale,
+    # vérifiée de même). Le message dit la provenance et la somme vérifiées.
+    # shellcheck disable=SC1091
+    source scripts/embedded-providers.env
+    if ! hr_out="$(scripts/fetch-harvester-reports.sh "$HARVESTER_REPORTS_VERSION" "$HARVESTER_REPORTS_SHA256" web/vendor)"; then
+        err "harvester-reports ${HARVESTER_REPORTS_VERSION} could not be fetched or verified against the pinned checksum"
+        exit 1
+    fi
     ok "Wheels in web/vendor/ ($(ls web/vendor | wc -l) files)"
+    ok "Embedded: $hr_out"
 fi
 
 # -----------------------------------------------------------------------------

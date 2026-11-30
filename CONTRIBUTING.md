@@ -32,6 +32,24 @@ pip install --user --break-system-packages -r web/requirements.txt
 pip install --require-hashes -r web/requirements-lock.txt
 ```
 
+The Reports section needs harvester-reports, which is not on PyPI. Its
+wheel is pinned (version and sha256) in `scripts/embedded-providers.env`:
+
+```sh
+make vendor-reports      # download the GitHub release wheel into web/vendor/, checksum verified
+# or, with a wheel built in a local harvester-reports checkout (still verified):
+HARVESTER_REPORTS_WHEEL=../harvester-reports/dist/harvester_reports-0.2.0-py3-none-any.whl make vendor-reports
+# optional, to install it instead of reading it from web/vendor/:
+pip install --no-index --find-links web/vendor --no-deps --require-hashes -r web/requirements-embedded.txt
+```
+
+The console and `harvester-audit` read the wheel from `web/vendor/` when the
+package is not installed. To move to a new version, change both variables
+and `web/requirements-embedded.txt`, then run `make vendor-reports`;
+`tests/api/test_reports_vendor_2110.py` checks that they agree. At release
+time, `python3 -m pytest tests/api/test_reports_vendor_2110.py --live -k published`
+compares the published wheel with the pin.
+
 Run the API tests:
 
 ```sh

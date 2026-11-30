@@ -1,0 +1,6 @@
+# 2.11.0 : bibliothèques embarquées hors PyPI, posées dans web/vendor/ par
+# package.sh (ou make vendor-reports) et installées hors index par l'image.
+# Version et somme égales à celles de scripts/embedded-providers.env
+# (vérifié par tests/api/test_reports_vendor_2110.py). Fichier à part :
+# `pip download -r requirements.txt` les chercherait sur PyPI.
+harvester-reports==0.2.0 --hash=sha256:a6e979b17749d2f6f6272b657befeef7362f3dea6eabe9a3ec8bc1362de1017d
