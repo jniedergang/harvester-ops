@@ -131,6 +131,22 @@ def test_marker_is_written_atomically_private_and_per_cluster(tmp_path):
     assert sorted(x.name for x in p.parent.iterdir()) == ["c1.json", "c2.json"]
 
 
+@pytest.mark.parametrize("euid, chowned", [(0, True), (1000, False)])
+def test_marker_written_by_root_gets_the_owner_of_the_state_dir(tmp_path, monkeypatch, euid, chowned):
+    """Arrêt lancé par root sur l'hôte : la console (compte du service, dans
+    le conteneur) doit pouvoir lire et effacer le marqueur."""
+    calls = []
+    monkeypatch.setattr(lm.os, "geteuid", lambda: euid)
+    monkeypatch.setattr(lm.os, "chown", lambda p, u, g: calls.append((Path(p).parent.name, u, g)))
+    lm.write(tmp_path, "c1", "5")
+    st = tmp_path.stat()
+    if chowned:
+        assert ("longhorn-maintenance", st.st_uid, st.st_gid) in calls          # le fichier
+        assert (tmp_path.name, st.st_uid, st.st_gid) in calls                     # son répertoire
+    else:
+        assert calls == []
+
+
 @pytest.mark.parametrize("name", ["../x", "", "a/b", ".hidden", "x" * 70])
 def test_marker_refuses_names_that_leave_the_directory(tmp_path, name):
     with pytest.raises(ValueError):

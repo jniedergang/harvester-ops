@@ -20,7 +20,9 @@ This file summarises each minor release; per-patch detail lives in `git log`.
 - **The value put back is the one before the shutdown**, no longer a
   hard-coded 5. The shutdown records it in a marker of the state directory
   (`<state>/longhorn-maintenance/<cluster>.json`, written atomically, mode
-  0600, one per cluster); the startup restores it, or 5 when it is unknown.
+  0600, one per cluster, given the owner of the state directory when root
+  writes it, so the console's service account can read and clear it); the
+  startup restores it, or 5 when it is unknown.
   A value set meanwhile by someone is kept, and a cluster already at 0
   before the shutdown is left at 0.
 

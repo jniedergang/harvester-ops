@@ -51,12 +51,27 @@ def _iso(ts):
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
 
 
+def _match_owner(path, ref):
+    """Lancé par root (arrêt en ligne de commande sur l'hôte), le marqueur
+    prend le propriétaire du répertoire d'état : la console, qui tourne sous
+    son propre compte dans le conteneur, doit pouvoir le lire et l'effacer.
+    Sans effet pour un autre compte."""
+    if os.geteuid() != 0:
+        return
+    try:
+        st = os.stat(ref)
+        os.chown(path, st.st_uid, st.st_gid)
+    except OSError:
+        pass
+
+
 def write(state, cluster, previous, set_maintenance=True, origin="shutdown", now=None):
     """Écrit le marqueur d'un coup (fichier temporaire 0600 puis rename dans
     le même répertoire) : un lecteur voit l'ancien ou le nouveau, jamais un
     morceau. `previous` : chaîne, ou None si inconnue. Rend le contenu."""
     path = marker_path(state, cluster)
     path.parent.mkdir(parents=True, exist_ok=True)
+    _match_owner(path.parent, state)
     try:
         os.chmod(path.parent, 0o700)
     except OSError:
@@ -72,6 +87,7 @@ def write(state, cluster, previous, set_maintenance=True, origin="shutdown", now
             json.dump(data, f)
             f.flush()
             os.fsync(f.fileno())
+        _match_owner(tmp, state)
         os.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
