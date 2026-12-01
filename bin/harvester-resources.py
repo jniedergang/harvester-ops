@@ -135,6 +135,11 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / "lib"))
+if __name__ == "__main__":
+    # 2.11.1 : lancé par root, relancé sous le compte de la console avant
+    # toute lecture de déclaration (bin/lib/root_drop.py)
+    import root_drop
+    root_drop.ensure_unprivileged()
 from kube import Kube, KubeError, cluster_config  # noqa: E402
 import hv_backups as hb  # noqa: E402
 import hv_objects as ho  # noqa: E402

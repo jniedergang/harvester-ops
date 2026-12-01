@@ -39,8 +39,35 @@ KUBECONFIG_PATH=""
 SSH_USER="rancher"
 SSH_KEY=""
 SSH_PORT="22"
-SSH_OPTS=""
+declare -a SSH_OPTS=()        # 2.11.1 : tableau, jamais développé sans guillemets
 declare -a CLUSTER_NODES=()    # "hostname|ip|role"
+
+# -----------------------------------------------------------------------------
+# 2.11.1 : lancé par root, l'outil se relance sous le compte de la console
+# -----------------------------------------------------------------------------
+# Les déclarations (<état>/clusters.d, kubeconfigs et clés rangés par la
+# console, réglages SSH) sont écrites par le compte `harvester-ops`. Lues par
+# root, elles lui feraient exécuter ce que ce compte veut (plugin `exec` d'un
+# kubeconfig, option SSH). Même règle que harvester-secrets (2.9.0) :
+# bin/lib/root_drop.py relance le script dans un fils passé à ce compte
+# (groupes, gid, uid vérifiés), environnement minimal, sans terminal de
+# contrôle ; le parent root attend et relaie Ctrl-C. Appelé par chaque
+# script juste après `source common.sh`, avant toute lecture.
+#   hops_drop_root "$0" "$@"
+_hops_is_root() {
+    [[ "${EUID:-}" == "0" ]] || [[ "$(id -u 2>/dev/null)" == "0" ]]
+}
+
+hops_drop_root() {
+    local script="$1"; shift
+    _hops_is_root || return 0
+    if ! command -v python3 >/dev/null 2>&1; then
+        echo "harvester-ops: python3 is required to run this tool as root (it re-runs as harvester-ops)" >&2
+        exit 77
+    fi
+    script="$(readlink -f -- "$script")" || exit 77
+    exec python3 "$_HOPS_LIB_DIR/root_drop.py" exec -- "${BASH:-/bin/bash}" "$script" "$@"
+}
 
 # -----------------------------------------------------------------------------
 # Un seul arrêt ou démarrage à la fois par cluster
@@ -171,8 +198,9 @@ init_logging() {
                "${version:+ v$version}" "$action" "${CLUSTER_NAME:-<none>}"
         # `date -Is` est une extension GNU : sur BSD/macOS elle échoue et
         # l'horodatage sortait vide. Le format explicite marche partout.
-        printf '# started=%s | host=%s | user=%s\n' \
-               "$(date +%Y-%m-%dT%H:%M:%S%z)" "$(hostname)" "${USER:-$(id -un)}"
+        printf '# started=%s | host=%s | user=%s%s\n' \
+               "$(date +%Y-%m-%dT%H:%M:%S%z)" "$(hostname)" "${USER:-$(id -un)}" \
+               "${HARVESTER_OPS_INVOKED_BY:+ (run as root by $HARVESTER_OPS_INVOKED_BY)}"
         # Basename seulement : identifie le kubeconfig utilisé sans étaler
         # l'arborescence de la machine dans un fichier destiné au support.
         printf '# kubeconfig=%s | config=%s\n' \
@@ -235,7 +263,7 @@ confirm() {
     local reply
     while true; do
         printf '%s%s [y/N]:%s ' "$C_YELLOW$C_BOLD" "$prompt" "$C_RESET" >&2
-        read -r reply </dev/tty || return 1
+        _hops_read_tty reply || return 1
         case "$reply" in
             [yY]|[yY][eE][sS]) return 0 ;;
             ""|[nN]|[nN][oO]) return 1 ;;
@@ -244,12 +272,20 @@ confirm() {
     done
 }
 
+# 2.11.1 : relancé sous le compte de la console par root, le script n'a plus
+# de terminal de contrôle (/dev/tty) ; il lit alors sa propre entrée si
+# c'est un terminal.
+_hops_read_tty() {
+    { read -r "$1" </dev/tty; } 2>/dev/null && return 0
+    [[ -t 0 ]] && read -r "$1"
+}
+
 # Pause in interactive mode between steps
 interactive_pause() {
     [[ "$INTERACTIVE" != "1" ]] && return 0
     local msg="${1:-Appuyez sur Entrée pour continuer / Press Enter to continue}"
     printf '%s>>> %s%s\n' "$C_CYAN" "$msg" "$C_RESET" >&2
-    read -r _ </dev/tty || true
+    _hops_read_tty _ || true
 }
 
 # -----------------------------------------------------------------------------
@@ -430,11 +466,31 @@ load_cluster() {
     CLUSTER_NAME="$name"
     _secret_field KUBECONFIG_PATH "$(yq -r "$q | .kubeconfig" "$f")" || return 1
     SSH_USER=$(yq -r "$q | .ssh.user // \"rancher\"" "$f")
-    _secret_field SSH_KEY "$(yq -r "$q | .ssh.key // \"\"" "$f")" || return 1
+    local raw_key
+    raw_key=$(yq -r "$q | .ssh.key // \"\"" "$f")
+    if [[ "$raw_key" == -* ]]; then
+        log_error "Clé SSH invalide / invalid SSH key path for $name"
+        return 1
+    fi
+    _secret_field SSH_KEY "$raw_key" || return 1
     SSH_PORT=$(yq -r "$q | .ssh.port // 22" "$f")
-
-    SSH_OPTS="-o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 -p $SSH_PORT"
-    [[ -n "$SSH_KEY" && "$SSH_KEY" != "null" ]] && SSH_OPTS="$SSH_OPTS -i $SSH_KEY"
+    # 2.11.1 : réglages SSH validés, options en tableau (jamais une option
+    # glissée dans un port, une clé ou un utilisateur)
+    if [[ ! "$SSH_PORT" =~ ^[0-9]{1,5}$ ]] || (( 10#$SSH_PORT < 1 || 10#$SSH_PORT > 65535 )); then
+        log_error "Port SSH invalide / invalid SSH port for $name (1-65535)"
+        return 1
+    fi
+    if [[ ! "$SSH_USER" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}$ ]]; then
+        log_error "Utilisateur SSH invalide / invalid SSH user for $name"
+        return 1
+    fi
+    [[ "$SSH_KEY" == "null" ]] && SSH_KEY=""
+    if [[ -n "$SSH_KEY" && ( "$SSH_KEY" == -* || "$SSH_KEY" == *$'\n'* ) ]]; then
+        log_error "Clé SSH invalide / invalid SSH key path for $name"
+        return 1
+    fi
+    SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 -p "$((10#$SSH_PORT))")
+    [[ -n "$SSH_KEY" ]] && SSH_OPTS+=(-i "$SSH_KEY")
 
     apply_cluster_identity
     # v1.50.0 : action lancée par une personne connectée par Rancher. La
@@ -594,12 +650,12 @@ kc_quiet() {
 # le banc le 22/09/2026 : deux nœuds sur trois toujours allumés).
 ssh_exec() {
     local target="$1"; shift
-    run ssh -n $SSH_OPTS "${SSH_USER}@${target}" "$@"
+    run ssh -n "${SSH_OPTS[@]}" -- "${SSH_USER}@${target}" "$@"
 }
 
 ssh_exec_quiet() {
     local target="$1"; shift
-    ssh -n $SSH_OPTS -o LogLevel=ERROR "${SSH_USER}@${target}" "$@" 2>&1
+    ssh -n "${SSH_OPTS[@]}" -o LogLevel=ERROR -- "${SSH_USER}@${target}" "$@" 2>&1
 }
 
 # -----------------------------------------------------------------------------

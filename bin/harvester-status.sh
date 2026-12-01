@@ -6,6 +6,8 @@ set -eo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
 source "$SCRIPT_DIR/lib/common.sh"
+# 2.11.1 : lancé par root, relancé sous le compte de la console avant toute lecture
+hops_drop_root "$0" "$@"
 
 OUTPUT="text"  # text | json
 NAMESPACE=""   # filter by namespace

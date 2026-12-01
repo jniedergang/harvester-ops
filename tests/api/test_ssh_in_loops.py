@@ -42,7 +42,7 @@ def run_loop(tmp_path, ssh_flags_ok=True):
     script.write_text(f"""#!/usr/bin/env bash
 source "{COMMON}"
 SSH_USER=rancher
-SSH_OPTS="-o StrictHostKeyChecking=accept-new"
+SSH_OPTS=(-o StrictHostKeyChecking=accept-new)
 DRY_RUN=0
 while IFS='|' read -r host ip; do
     [[ -z "$host" ]] && continue

@@ -41,6 +41,11 @@ import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+if __name__ == "__main__":
+    # 2.11.1 : lancé par root, relancé sous le compte de la console avant
+    # toute lecture de déclaration (bin/lib/root_drop.py)
+    import root_drop
+    root_drop.ensure_unprivileged()
 import longhorn_room  # noqa: E402
 import vm_transfer as vt  # noqa: E402
 import vm_transfer_run as run  # noqa: E402
