@@ -50,32 +50,112 @@ declare -a CLUSTER_NODES=()    # "hostname|ip|role"
 # le répertoire est partagé entre l'hôte et le conteneur du service, donc un
 # arrêt lancé en CLI et un démarrage lancé depuis la console se voient.
 # Une simulation (--dry-run) ne touche à rien et ne prend pas le verrou.
+# 2.11.1 : ce répertoire appartient au compte de la console. Root (la ligne
+# de commande sur l'hôte) ne l'ouvre plus par son chemin, qui suivrait un
+# lien posé là : le verrou est ouvert par _hops_open_file (lien, tube ou lien
+# physique remplacés par un fichier neuf), sa note écrite et relue par son
+# descripteur.
+#   acquire_cluster_lock <action> [if-free]
+# `if-free` : cluster occupé -> étape `lock` « skipped » et retour 3, sans
+# erreur (la garde de la console réessaiera plus tard) ; sinon sortie 3.
 acquire_cluster_lock() {
-    local action="${1:-action}"
+    local action="${1:-action}" mode="${2:-}"
     [[ "$DRY_RUN" == "1" ]] && return 0
     command -v flock >/dev/null 2>&1 || { log_warn "flock absent : pas de verrou de cluster"; return 0; }
-    local lock="$HARVESTER_OPS_LOG_DIR/.lock-${CLUSTER_NAME:-default}"
-    exec 9>>"$lock" || { log_warn "verrou $lock inaccessible"; return 0; }
+    local name=".lock-${CLUSTER_NAME:-default}"
+    local lock="$HARVESTER_OPS_LOG_DIR/$name"
+    if ! _hops_open_file lock "$HARVESTER_OPS_LOG_DIR" "$name" || ! exec 9<"$_HOPS_OPEN_PATH"; then
+        _hops_close_file
+        log_warn "verrou $lock inaccessible"
+        return 0
+    fi
     if ! flock -n 9; then
-        log_error "Un arrêt ou un démarrage tourne déjà sur '$CLUSTER_NAME' : $(cat "$lock" 2>/dev/null)"
+        _hops_file_cmd show
+        local note="$REPLY"
+        _hops_close_file
+        exec 9<&-
+        if [[ "$mode" == "if-free" ]]; then
+            log_info "Un arrêt ou un démarrage tient '$CLUSTER_NAME' ($note) : rien fait, nouvel essai plus tard"
+            emit_event "lock" "skipped" "cluster busy: another shutdown or startup holds the lock of $CLUSTER_NAME"
+            return 3
+        fi
+        log_error "Un arrêt ou un démarrage tourne déjà sur '$CLUSTER_NAME' : $note"
         log_error "A shutdown or startup is already running on '$CLUSTER_NAME'."
         emit_event "lock" "error" "another shutdown or startup is running on $CLUSTER_NAME"
         exit 3
     fi
-    printf '%s pid %s since %s\n' "$action" "$$" "$(date '+%F %T')" > "$lock"
+    _hops_file_cmd note "$action pid $$ since $(date '+%F %T')"
+    _hops_close_file
+    return 0
+}
+
+# 2.11.1 : un fichier du répertoire des journaux (au compte de la console)
+# ouvert sans suivre de lien. Bash ne sait pas le faire : bin/lib/cli_files.py
+# ouvre le fichier par safe_fs et le garde ouvert ; le shell le rouvre par
+# /proc/<pid>/fd/<n>, qui désigne le fichier déjà ouvert sans relire aucun
+# nom du répertoire. Pose _HOPS_OPEN_PATH (ce chemin) et _HOPS_OPEN_NAME
+# (nom du journal créé) ; rend 1 en cas d'échec. Fermer par _hops_close_file.
+#   _hops_open_file lock <répertoire> <nom>
+#   _hops_open_file log <répertoire> <epoch> <suffixe>
+_HOPS_OPEN_PID="" _HOPS_OPEN_IN="" _HOPS_OPEN_OUT=""
+_hops_open_file() {
+    _HOPS_OPEN_PATH="" _HOPS_OPEN_NAME=""
+    command -v python3 >/dev/null 2>&1 || return 1
+    coproc _HOPS_OPENER { exec python3 "$_HOPS_LIB_DIR/cli_files.py" "$@" 2>/dev/null; }
+    _HOPS_OPEN_PID="$_HOPS_OPENER_PID"
+    exec {_HOPS_OPEN_OUT}<&"${_HOPS_OPENER[0]}" {_HOPS_OPEN_IN}>&"${_HOPS_OPENER[1]}"
+    exec {_HOPS_OPENER[0]}<&- {_HOPS_OPENER[1]}>&-
+    local pid="" fdn="" name=""
+    read -r -t 30 pid fdn name <&"$_HOPS_OPEN_OUT" || true
+    [[ "$pid" =~ ^[0-9]+$ && "$fdn" =~ ^[0-9]+$ ]] || return 1
+    _HOPS_OPEN_PATH="/proc/$pid/fd/$fdn"
+    _HOPS_OPEN_NAME="$name"
+    return 0
+}
+
+# Commande à l'aide ouverte (`note TEXTE`, `show`) ; réponse dans REPLY.
+_hops_file_cmd() {
+    REPLY=""
+    [[ -n "$_HOPS_OPEN_IN" ]] || return 1
+    printf '%s\n' "$*" >&"$_HOPS_OPEN_IN" 2>/dev/null || return 1
+    read -r -t 10 REPLY <&"$_HOPS_OPEN_OUT" || true
+    return 0
+}
+
+_hops_close_file() {
+    [[ -n "$_HOPS_OPEN_IN" ]] && exec {_HOPS_OPEN_IN}>&-
+    [[ -n "$_HOPS_OPEN_OUT" ]] && exec {_HOPS_OPEN_OUT}<&-
+    [[ -n "$_HOPS_OPEN_PID" ]] && { wait "$_HOPS_OPEN_PID" 2>/dev/null || true; }
+    _HOPS_OPEN_PID="" _HOPS_OPEN_IN="" _HOPS_OPEN_OUT="" _HOPS_OPEN_PATH=""
+    return 0
 }
 
 # -----------------------------------------------------------------------------
 # Logging
 # -----------------------------------------------------------------------------
 _log_file=""
+_log_fd=""
 
+# 2.11.1 : le journal est un fichier neuf (jamais un nom déjà pris, lien
+# compris), ouvert une fois par _hops_open_file puis écrit par son
+# descripteur : un lien posé plus tard à sa place n'est jamais suivi. Créé
+# par root, il reste à root et se lit par le groupe du répertoire (0640).
 init_logging() {
     local action="${1:-action}"
     mkdir -p "$HARVESTER_OPS_LOG_DIR" 2>/dev/null || HARVESTER_OPS_LOG_DIR="${TMPDIR:-/tmp}/harvester-ops"
     mkdir -p "$HARVESTER_OPS_LOG_DIR"
-    _log_file="$HARVESTER_OPS_LOG_DIR/$(date +%Y%m%d-%H%M%S)-${CLUSTER_NAME:-default}-${action}.log"
-    : > "$_log_file"
+    _log_file="" _log_fd=""
+    local fd=""
+    if _hops_open_file log "$HARVESTER_OPS_LOG_DIR" "$(date +%s)" "-${CLUSTER_NAME:-default}-${action}.log" \
+            && [[ -n "$_HOPS_OPEN_NAME" ]] && exec {fd}>>"$_HOPS_OPEN_PATH"; then
+        _log_fd="$fd"
+        _log_file="$HARVESTER_OPS_LOG_DIR/$_HOPS_OPEN_NAME"
+    fi
+    _hops_close_file
+    if [[ -z "$_log_fd" ]]; then
+        log_warn "Journal non créé dans $HARVESTER_OPS_LOG_DIR : sortie d'erreur seulement / log file not created"
+        return 0
+    fi
 
     # En-tête du journal. Depuis qu'il y a plusieurs clusters déclarés, un
     # extrait de log sorti de son fichier ne disait plus sur quoi il
@@ -97,7 +177,7 @@ init_logging() {
         # l'arborescence de la machine dans un fichier destiné au support.
         printf '# kubeconfig=%s | config=%s\n' \
                "$(basename "${KUBECONFIG_PATH:-<none>}")" "$HARVESTER_OPS_CONFIG"
-    } >> "$_log_file"
+    } >&"$_log_fd"
 
     log_info "Log file: $_log_file"
 }
@@ -114,8 +194,8 @@ _log() {
     # (analyse des arguments) n'en portent simplement pas.
     [[ -n "$CLUSTER_NAME" ]] && tag="[$CLUSTER_NAME] "
     printf '%s%s [%s]%s %s%s\n' "$color" "$ts" "$level" "$C_RESET" "$tag" "$msg" >&2
-    if [[ -n "$_log_file" ]]; then
-        printf '%s [%s] %s%s\n' "$ts" "$level" "$tag" "$msg" >> "$_log_file"
+    if [[ -n "$_log_fd" ]]; then
+        printf '%s [%s] %s%s\n' "$ts" "$level" "$tag" "$msg" >&"$_log_fd"
     fi
     return 0
 }
@@ -132,8 +212,8 @@ log_debug()   { if [[ "$VERBOSE" == "1" ]]; then _log "DEBUG" "$C_DIM" "$@"; fi;
 emit_event() {
     local step_id="$1" status="$2" msg="${3:-}"
     printf 'STEP_EVENT|%s|%s|%s\n' "$step_id" "$status" "$msg" >&2
-    if [[ -n "$_log_file" ]]; then
-        printf 'STEP_EVENT|%s|%s|%s\n' "$step_id" "$status" "$msg" >> "$_log_file"
+    if [[ -n "$_log_fd" ]]; then
+        printf 'STEP_EVENT|%s|%s|%s\n' "$step_id" "$status" "$msg" >&"$_log_fd"
     fi
     return 0
 }

@@ -131,20 +131,8 @@ def test_marker_is_written_atomically_private_and_per_cluster(tmp_path):
     assert sorted(x.name for x in p.parent.iterdir()) == ["c1.json", "c2.json"]
 
 
-@pytest.mark.parametrize("euid, chowned", [(0, True), (1000, False)])
-def test_marker_written_by_root_gets_the_owner_of_the_state_dir(tmp_path, monkeypatch, euid, chowned):
-    """Arrêt lancé par root sur l'hôte : la console (compte du service, dans
-    le conteneur) doit pouvoir lire et effacer le marqueur."""
-    calls = []
-    monkeypatch.setattr(lm.os, "geteuid", lambda: euid)
-    monkeypatch.setattr(lm.os, "chown", lambda p, u, g: calls.append((Path(p).parent.name, u, g)))
-    lm.write(tmp_path, "c1", "5")
-    st = tmp_path.stat()
-    if chowned:
-        assert ("longhorn-maintenance", st.st_uid, st.st_gid) in calls          # le fichier
-        assert (tmp_path.name, st.st_uid, st.st_gid) in calls                     # son répertoire
-    else:
-        assert calls == []
+# Propriétaire du marqueur écrit par root, liens, tubes, liens physiques :
+# test_root_cli_no_follow_2111.py (revue C1).
 
 
 @pytest.mark.parametrize("name", ["../x", "", "a/b", ".hidden", "x" * 70])
@@ -233,7 +221,8 @@ def test_shutdown_of_a_cluster_already_at_0_leaves_it_to_its_owner(lh):
     lh.state = {"value": "0"}
     assert lh.run("lh_rebuild_enter_maintenance").returncode == 0
     m = lh.marker()
-    assert m["previous_value"] == "0" and m["set_maintenance"] is False
+    # 0 n'est jamais une valeur à remettre (revue M1) : gardée comme inconnue
+    assert m["previous_value"] is None and m["set_maintenance"] is False
     assert not [c for c in lh.calls() if c.startswith("-n longhorn-system patch")]
 
 

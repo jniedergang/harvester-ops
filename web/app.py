@@ -14609,7 +14609,7 @@ def api_stream(run_id):
 # est `AAAAMMJJ-HHMMSS-<cluster>-<action>.log`, et un nom de cluster peut
 # contenir des tirets (`harv-second`) tout comme un nom d'action
 # (`ns-stop`) : c'est la liste des actions connues qui lève l'ambiguïté.
-_LOG_ACTIONS = ("shutdown", "startup", "status", "ns-stop", "ns-start", "action")
+_LOG_ACTIONS = ("shutdown", "startup", "status", "ns-stop", "ns-start", "action", "rebuild-restore")
 _LOG_NAME_RE = re.compile(
     r"^(\d{8})-(\d{6})-(?P<cluster>.+?)-(?P<action>" + "|".join(_LOG_ACTIONS) + r")\.log$")
 
