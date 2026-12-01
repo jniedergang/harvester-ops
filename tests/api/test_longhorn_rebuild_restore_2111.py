@@ -62,7 +62,9 @@ if "patch" in args and "settings.longhorn.io" in args:
         sys.exit(1)
     body = json.loads(args[args.index("-p") + 1])
     st.setdefault("patched", []).append(body["value"])
-    if not st.get("patch_noop"):
+    if st.get("patch_sets"):
+        st["value"] = st["patch_sets"]             # relu autrement (réglage réécrit par Longhorn)
+    elif not st.get("patch_noop"):
         st["value"] = body["value"]
     save()
     sys.exit(0)
@@ -426,3 +428,128 @@ def test_the_startup_step_waits_with_the_configurable_window():
 def test_the_help_documents_the_new_flags():
     r = subprocess.run(["bash", str(STARTUP), "--help"], capture_output=True, text=True)
     assert "--restore-only" in r.stdout and "--longhorn-timeout" in r.stdout
+
+
+
+# ---------------------------------------------------------------------------
+# Revue de la 2.11.1
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("value, kept", [
+    ("5", "5"), ("12", "12"), (" 3 ", "3"), (7, "7"),
+    ("0", None), ("00", None), ("05", None), ("-1", None), ("abc", None), ("", None), (None, None),
+    (True, None), ("1e3", None), ("9999999", None),
+    ('{"v1":"2","v2":"2"}', '{"v1":"2","v2":"2"}'),
+    ('{"v2": 3, "v1": 2}', '{"v1":"2","v2":"3"}'),
+    ('{"v1":"0","v2":"5"}', None),                 # v1 (Harvester) coupé
+    ('{"v1":"0","v2":"0"}', None),
+    ('{"v1":"2","v2":"x"}', None), ('{"v1":true}', None), ('{}', None), ('["5"]', None),
+    ('{"../x":"5"}', None), ('{"v1":"5' + '"' * 600 + '}', None),
+])
+def test_previous_value_is_validated(value, kept):
+    """Revue M1 : seule une valeur sûre à remettre est gardée ; jamais 0."""
+    assert lm.valid_previous(value) == kept
+
+
+@pytest.mark.parametrize("prev", ["0", '{"v1":"0","v2":"0"}', "x; rm", "-3"])
+def test_target_is_never_zero_nor_garbage(tmp_path, prev):
+    d = tmp_path / lm.MARKER_DIR
+    d.mkdir(mode=0o700)
+    (d / "c1.json").write_text(json.dumps({"previous_value": prev, "set_maintenance": True}))
+    m = lm.read(tmp_path, "c1")
+    assert m["previous_value"] is None and lm.target(m) == "5"
+    assert lm.target({"previous_value": prev}) == "5"
+
+
+@pytest.mark.parametrize("value, want, ok", [
+    ("5", "5", True),
+    ('{"v1":"5","v2":"5"}', "5", True),            # Longhorn 1.8+ réécrit le réglage par moteur
+    ('{"v1":"5","v2":"3"}', "5", True),
+    ('{"v1":"0","v2":"5"}', "5", False),
+    ('{"v1":"3","v2":"3"}', "5", False),
+    ('{"v1":"2","v2":"2"}', '{"v2":"2","v1":"2"}', True),
+    ("0", "5", False), ("", "5", False),
+])
+def test_restored_reads_per_engine_values(value, want, ok):
+    assert lm.restored(value, want) is ok
+
+
+def test_default_target_read_back_per_engine_is_a_success(lh):
+    """Revue M4 : un 5 posé (valeur d'avant inconnue) se relit
+    `{"v1":"5","v2":"5"}` : c'est un succès, pas une attente jusqu'au délai."""
+    lm.write(lh.state_dir_path, "c1", None)
+    lh.state = {"value": "0", "patch_sets": '{"v1":"5","v2":"5"}'}
+    r = lh.run("lh_rebuild_restore 2 restore; echo RC=$?")
+    assert "RC=0" in r.stdout, r.stderr
+    assert lh.marker() is None and lh.read()["patched"] == ["5"]
+
+
+def test_read_back_with_another_non_zero_value_keeps_it(lh):
+    """Relu non nul mais autre (réglé entre-temps) : reconstruction active,
+    succès tout de suite, même si la fenêtre se ferme à ce tour."""
+    lm.write(lh.state_dir_path, "c1", "3")
+    lh.state = {"value": "0", "patch_sets": "7"}
+    r = lh.run("lh_rebuild_restore 0 restore; echo RC=$?")
+    assert "RC=0" in r.stdout and lh.marker() is None and lh.read()["value"] == "7"
+
+
+def test_read_back_still_zero_is_a_failure(lh):
+    lm.write(lh.state_dir_path, "c1", "3")
+    lh.state = {"value": "0", "patch_sets": '{"v1":"0","v2":"5"}'}
+    r = lh.run("lh_rebuild_restore 1 restore; echo RC=$?")
+    assert "RC=1" in r.stdout and lh.marker() is not None
+
+
+def test_a_new_shutdown_dates_the_pending_marker_again(lh):
+    """Revue I1 : la console attend un redémarrage postérieur au marqueur ;
+    un nouvel arrêt sur un marqueur en attente le redate (même valeur)."""
+    lm.write(lh.state_dir_path, "c1", "4", origin="startup", now=1_000_000_000)
+    lh.state = {"value": "0"}
+    assert lh.run("lh_rebuild_enter_maintenance").returncode == 0
+    m = lh.marker()
+    assert m["previous_value"] == "4" and m["origin"] == "shutdown"
+    assert lm.parse_time(m["set_at"]) > 1_000_000_000
+
+
+def test_a_marker_left_by_a_startup_is_dated_before_the_power_on(lh):
+    lh.state = {"value": "0", "patch_fail": 10 ** 6}
+    r = lh.run("_HOPS_STARTED_AT=1800000000; lh_rebuild_restore 1 restore")
+    m = lh.marker()
+    assert m["origin"] == "startup" and m["set_at"] == "2027-01-15T08:00:00Z", r.stderr
+
+
+def test_common_sh_records_when_the_script_started():
+    src = COMMON.read_text()
+    assert ': "${_HOPS_STARTED_AT:=$(date +%s)}"' in src
+    assert '--set-at "$_HOPS_STARTED_AT"' in src
+
+
+def test_restore_only_if_free_steps_aside_quietly(lh, tmp_path):
+    """Revue I2 : lancé par la garde (`--if-free`), un verrou tenu par une
+    commande de l'hôte n'est pas un échec : étape `lock` « skipped », sortie 0,
+    rien changé."""
+    lock_dir = tmp_path / "log"
+    lock_dir.mkdir(exist_ok=True)
+    lock = lock_dir / ".lock-c1"
+    lock.write_text("startup pid 1\n")
+    lm.write(lh.state_dir_path, "c1", "3")
+    holder = subprocess.Popen(["flock", str(lock), "sleep", "30"])
+    try:
+        import time
+        time.sleep(0.4)
+        lh.state = {"value": "0"}
+        r = _startup(lh, tmp_path, "--restore-only", "--if-free")
+        assert r.returncode == 0, r.stderr
+        assert "STEP_EVENT|lock|skipped|" in r.stderr
+        assert "STEP_EVENT|lock|error|" not in r.stderr
+        assert lh.read()["value"] == "0" and lh.marker()["previous_value"] == "3"
+    finally:
+        holder.kill()
+        holder.wait()
+
+
+def test_restore_only_if_free_restores_when_free(lh, tmp_path):
+    lm.write(lh.state_dir_path, "c1", "3")
+    lh.state = {"value": "0"}
+    r = _startup(lh, tmp_path, "--restore-only", "--if-free", "--longhorn-timeout", "30")
+    assert r.returncode == 0 and lh.read()["value"] == "3" and lh.marker() is None

@@ -846,6 +846,8 @@ preflight() {
 #   - s'il n'y arrive pas, le marqueur reste : la console (ou
 #     `harvester-startup.sh --restore-only`) termine plus tard.
 LH_SETTING="concurrent-replica-rebuild-per-node-limit"
+# instant (UTC) où le script a commencé : celui d'un marqueur posé au démarrage
+: "${_HOPS_STARTED_AT:=$(date +%s)}"
 LH_RESTORE_TIMEOUT_DEFAULT=1200
 : "${LH_RESTORE_INTERVAL:=15}"
 
@@ -905,8 +907,14 @@ lh_rebuild_enter_maintenance() {
     fi
     state=$(lh_marker state 2>/dev/null) || state="none"
     if [[ "$state" == "maintenance" ]] && { [[ -z "$current" ]] || lh_marker is-zero "$current"; }; then
-        # rétablissement précédent pas terminé : la valeur d'avant est déjà gardée
-        log_info "Marqueur de maintenance déjà présent : valeur d'avant conservée ($(lh_marker target 2>/dev/null))"
+        # rétablissement précédent pas terminé : la valeur d'avant est déjà
+        # gardée ; le marqueur est réécrit avec elle, daté de CET arrêt (la
+        # console attend un redémarrage postérieur, revue I1)
+        if lh_marker write --previous "$(lh_marker previous 2>/dev/null)"; then
+            log_info "Marqueur de maintenance déjà présent : valeur d'avant conservée ($(lh_marker target 2>/dev/null))"
+        else
+            log_warn "Marqueur non réécrit ($(lh_marker path 2>/dev/null)) : valeur d'avant conservée"
+        fi
     elif [[ -n "$current" ]] && lh_marker is-zero "$current"; then
         # déjà 0 avant l'arrêt, posé par quelqu'un : le démarrage le laissera
         if lh_marker write --previous 0 --no-maintenance; then
@@ -977,9 +985,14 @@ lh_rebuild_restore() {
             # relire : un patch accepté qui ne prend pas laisserait le cluster
             # en maintenance sans que rien ne le dise
             value=$(lh_setting_value) || value=""
-            if [[ -n "$value" ]] && lh_marker same "$value" "$target"; then
+            if [[ -n "$value" ]] && lh_marker restored "$value" "$target"; then
                 lh_marker clear || true
                 log_ok "Rebuild Longhorn réactivé (valeur $value)"
+                return 0
+            elif [[ -n "$value" ]] && ! lh_marker is-zero "$value"; then
+                # relu non nul mais autre : réglé entre-temps, reconstruction active
+                lh_marker clear || true
+                log_info "$LH_SETTING relu à $value (posé : $target) : reconstruction active, laissé tel quel"
                 return 0
             fi
             stage="patch not applied (read back: ${value:-nothing})"
@@ -993,7 +1006,9 @@ lh_rebuild_restore() {
     if [[ "$state" == "none" ]] && { [[ -z "$value" ]] || lh_marker is-zero "$value"; }; then
         # aucune trace (arrêt d'avant la 2.11.1) : en poser une, valeur
         # d'avant inconnue, pour que le rétablissement se termine plus tard
-        lh_marker write --origin startup || true
+        # daté du début de ce démarrage, avant l'allumage : la console
+        # reconnaît le redémarrage qui suit (revue I1)
+        lh_marker write --origin startup --set-at "$_HOPS_STARTED_AT" || true
     fi
     log_warn "Rebuild Longhorn NON réactivé après ${timeout} s ($stage) : la reconstruction de réplicas reste désactivée"
     log_warn "Replica rebuild NOT re-enabled; it is completed by the console once Longhorn is ready, or by: harvester-startup.sh --cluster $CLUSTER_NAME --restore-only"

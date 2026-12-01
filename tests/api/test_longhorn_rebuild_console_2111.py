@@ -184,12 +184,21 @@ def test_the_finding_is_shown_in_the_overview_and_the_host_menu():
 # ---------------------------------------------------------------------------
 
 class Run:
-    def __init__(self, status="running"):
-        self.status, self.id = status, "r1"
+    def __init__(self, status="running", events=()):
+        self.status, self.id, self.events = status, "r1", list(events)
+
+
+SET_AT = "2026-12-01T19:40:12Z"
+BEFORE, AFTER = "2026-12-01T19:30:00Z", "2026-12-01T20:05:00Z"
+LEFT = {"set_maintenance": True, "previous_value": "3", "set_at": SET_AT, "origin": "shutdown"}
+
+
+def ready(value="0", started=(AFTER,)):
+    return {"ready": True, "value": value, "started": list(started)}
 
 
 def make_guard(markers, probes, on=True, busy=None, clock=None):
-    launched, cleared = [], []
+    launched = []
     state = {"on": on}
 
     def launch(cluster):
@@ -199,39 +208,65 @@ def make_guard(markers, probes, on=True, busy=None, clock=None):
     g = wapp.LonghornRebuildGuard(enabled=lambda: state["on"], probe=lambda c: probes.get(c),
                                   launch=launch, clusters=lambda: ["c1", "c2", "c3"],
                                   clock=clock or (lambda: 0.0), busy=busy or (lambda c: None),
-                                  marker=lambda c: markers.get(c), clear=lambda c: cleared.append(c))
-    return g, launched, cleared, state
-
-
-LEFT = {"set_maintenance": True, "previous_value": "3"}
+                                  marker=lambda c: markers.get(c))
+    return g, launched, state
 
 
 def test_guard_restores_only_clusters_with_a_marker_and_a_ready_longhorn():
     markers = {"c1": LEFT, "c2": LEFT}                         # c3 : aucun marqueur
-    probes = {"c1": {"ready": True, "value": "0"}, "c2": {"ready": False, "value": None},
-              "c3": {"ready": True, "value": "0"}}
-    g, launched, cleared, _ = make_guard(markers, probes)
+    probes = {"c1": ready(), "c2": {"ready": False, "value": None, "started": []}, "c3": ready()}
+    g, launched, _ = make_guard(markers, probes)
     assert g.tick() == [("c1", "restore")]
-    assert [c for c, _ in launched] == ["c1"] and cleared == []
+    assert [c for c, _ in launched] == ["c1"]
     assert g.tick() == []                                      # action encore en cours
 
 
 def test_guard_never_touches_a_zero_without_marker_or_a_wanted_zero():
-    markers = {"c2": {"set_maintenance": False, "previous_value": "0"}}
-    probes = {c: {"ready": True, "value": "0"} for c in ("c1", "c2", "c3")}
-    g, launched, cleared, _ = make_guard(markers, probes)
-    assert g.tick() == [] and launched == [] and cleared == []
+    markers = {"c2": {"set_maintenance": False, "previous_value": None, "set_at": SET_AT}}
+    probes = {c: ready() for c in ("c1", "c2", "c3")}
+    g, launched, _ = make_guard(markers, probes)
+    assert g.tick() == [] and launched == []
 
 
-def test_guard_clears_a_stale_marker_without_launching():
-    g, launched, cleared, _ = make_guard({"c1": LEFT}, {"c1": {"ready": True, "value": "4"}})
-    assert g.tick() == [("c1", "stale")] and launched == [] and cleared == ["c1"]
+@pytest.mark.parametrize("started, acts", [
+    ((AFTER,), True),
+    ((AFTER, AFTER), True),
+    ((BEFORE,), False),                  # arrêt fini, dernier nœud encore allumé
+    ((AFTER, BEFORE), False),            # un nœud pas redémarré
+    ((), False),                         # aucun conteneur prêt lisible
+    ((SET_AT,), False),                  # même seconde : pas après
+    (("garbage",), False),
+])
+def test_guard_acts_only_after_a_restart_since_the_marker(started, acts):
+    """Revue I1 : jamais juste après un arrêt dont le dernier nœud s'éteint
+    encore (Longhorn y répond toujours, réglage à 0) ; seulement quand chaque
+    longhorn-manager prêt a démarré après le marqueur."""
+    g, launched, _ = make_guard({"c1": LEFT}, {"c1": ready(started=started)})
+    assert (g.tick() == [("c1", "restore")]) is acts
+
+
+@pytest.mark.parametrize("marker", [
+    dict(LEFT, set_at=None),                                # marqueur abîmé : une personne décide
+    {"set_maintenance": True, "previous_value": None, "set_at": None, "corrupt": True},
+])
+def test_guard_never_acts_without_a_readable_marker_time(marker):
+    g, launched, _ = make_guard({"c1": marker}, {"c1": ready()})
+    assert g.tick() == [] and launched == []
+
+
+def test_guard_hands_a_stale_marker_to_the_locked_action():
+    """Revue I2 : réglage déjà rétabli, marqueur resté. La garde ne l'efface
+    plus elle-même (un arrêt lancé sur l'hôte, invisible d'ici, peut être
+    entre son marqueur et son patch à 0) : l'action `rebuild-restore`, qui
+    reprend le verrou du cluster, s'en charge."""
+    g, launched, _ = make_guard({"c1": LEFT}, {"c1": ready(value="4")})
+    assert g.tick() == [("c1", "restore")] and [c for c, _ in launched] == ["c1"]
+    assert not hasattr(g, "_clear")
 
 
 def test_guard_waits_while_a_sequence_holds_the_cluster():
     busy = {"c1": "startup"}
-    g, launched, _, _ = make_guard({"c1": LEFT}, {"c1": {"ready": True, "value": "0"}},
-                                   busy=lambda c: busy.get(c))
+    g, launched, _ = make_guard({"c1": LEFT}, {"c1": ready()}, busy=lambda c: busy.get(c))
     assert g.tick() == [] and launched == []
     busy.clear()
     assert g.tick() == [("c1", "restore")]
@@ -243,13 +278,13 @@ def test_guard_rechecks_busy_just_before_launching():
     def busy(c):
         calls["n"] += 1
         return "shutdown" if calls["n"] >= 2 else None
-    g, launched, _, _ = make_guard({"c1": LEFT}, {"c1": {"ready": True, "value": "0"}}, busy=busy)
+    g, launched, _ = make_guard({"c1": LEFT}, {"c1": ready()}, busy=busy)
     assert g.tick() == [] and launched == []
 
 
 def test_guard_kill_switch():
     """Coupée : ni action, ni lecture des clusters."""
-    g, launched, _, state = make_guard({"c1": LEFT}, {"c1": {"ready": True, "value": "0"}}, on=False)
+    g, launched, state = make_guard({"c1": LEFT}, {"c1": ready()}, on=False)
     probed = []
     real = g._probe
     g._probe = lambda c: probed.append(c) or real(c)
@@ -271,7 +306,7 @@ def test_guard_kill_switch_reads_config(monkeypatch, cfg, enabled):
 
 def test_guard_backoff():
     now = {"t": 0.0}
-    g, launched, _, _ = make_guard({"c1": LEFT}, {"c1": {"ready": True, "value": "0"}}, clock=lambda: now["t"])
+    g, launched, _ = make_guard({"c1": LEFT}, {"c1": ready()}, clock=lambda: now["t"])
     assert g.tick() == [("c1", "restore")]
     launched[-1][1].status = "error"
     assert g.tick() == [] and g.backoff["c1"]["failures"] == 1
@@ -282,22 +317,56 @@ def test_guard_backoff():
     assert "c1" not in g.backoff
 
 
+def test_guard_backs_off_quietly_when_the_host_holds_the_lock(caplog):
+    """Revue I2 : verrou tenu par une commande de l'hôte (invisible de la
+    console empaquetée) : le script rend la main par une étape `lock`
+    « skipped », l'action finit sans échec, la garde réessaie plus tard sans
+    compter d'échec ni avertir."""
+    now = {"t": 0.0}
+    g, launched, _ = make_guard({"c1": LEFT}, {"c1": ready()}, clock=lambda: now["t"])
+    assert g.tick() == [("c1", "restore")]
+    run = launched[-1][1]
+    run.status = "done"
+    run.events = [{"type": "step", "step_id": "lock", "status": "skipped", "message": "cluster busy"}]
+    with caplog.at_level("INFO", logger="harvester-ops.watch"):
+        assert g.tick() == []
+    assert g.backoff["c1"]["failures"] == 0 and g.backoff["c1"]["busy"] is True
+    assert not [r for r in caplog.records if r.levelname == "WARNING"]
+    now["t"] = wapp.LH_GUARD_BACKOFF_S - 1
+    assert g.tick() == []
+    now["t"] = wapp.LH_GUARD_BACKOFF_S + 1
+    assert g.tick() == [("c1", "restore")]
+
+
 def test_guard_launch_is_an_automatic_tracked_action(env):
     run = wapp._lh_start_restore("c1", wapp.LH_RESTORE_AUTO_TIMEOUT_S, auto=True)
     assert run.action == "rebuild-restore" and run.result == {"by": "console", "auto": True}
     assert run.cluster_user is None
-    assert run.cmd[-2:] == ["--longhorn-timeout", str(wapp.LH_RESTORE_AUTO_TIMEOUT_S)]
+    assert run.cmd[-3:] == ["--longhorn-timeout", str(wapp.LH_RESTORE_AUTO_TIMEOUT_S), "--if-free"]
+    manual = wapp._lh_start_restore("c2", wapp.LH_RESTORE_MANUAL_TIMEOUT_S)
+    assert "--if-free" not in manual.cmd
 
 
 def test_guard_launch_outside_a_request(env):
     """Le fil de la garde n'a pas de requête : start_action sous
     app.app_context() doit passer, sans identité de personne."""
-    lm.write(env["state"], "c1", "3")
-    g = wapp.LonghornRebuildGuard(enabled=lambda: True, probe=lambda c: {"ready": True, "value": "0"},
+    lm.write(env["state"], "c1", "3", now=lm.parse_time(SET_AT))
+    g = wapp.LonghornRebuildGuard(enabled=lambda: True, probe=lambda c: ready(),
                                   clusters=lambda: ["c1"], busy=lambda c: None)
     assert g.tick() == [("c1", "restore")]
     run = g.runs["c1"]
     assert run.action == "rebuild-restore" and run.result["auto"] is True
+
+
+def test_guard_probe_reads_the_start_of_ready_managers():
+    out = "True 2026-12-01T20:05:00Z\nFalse 2026-12-01T20:06:00Z\nTrue\n\nTrue 2026-12-01T20:07:00Z\n"
+    assert wapp.LonghornRebuildGuard._started(out) == ["2026-12-01T20:05:00Z", "2026-12-01T20:07:00Z"]
+
+
+def test_lock_check_warning_is_not_labelled_as_one_guard():
+    src = (ROOT / "web" / "app.py").read_text()
+    body = src[src.index("def _flock_held("):src.index("def _lock_note(")]
+    assert "capi shim guard" not in body and "cluster lock check" in body
 
 
 @pytest.mark.parametrize("action, cluster, status, dry, busy", [

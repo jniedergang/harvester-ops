@@ -22,6 +22,7 @@ NODE_READY_TIMEOUT=900
 SKIP_VM_RESTART=0
 WAIT_BETWEEN_NODES=20
 RESTORE_ONLY=0
+IF_FREE=0
 LH_RESTORE_TIMEOUT_ARG=""
 
 usage() {
@@ -46,6 +47,9 @@ Options:
       --restore-only        Only re-enable Longhorn replica rebuild (value
                             recorded by the shutdown, else 5): no power-on,
                             no uncordon, no VM restart, no prompt
+      --if-free             With --restore-only: when a shutdown or startup
+                            holds the cluster lock, do nothing and exit 0
+                            (used by the console's automatic restore)
   -h, --help                Show this help
 EOF
 }
@@ -60,6 +64,7 @@ while [[ $# -gt 0 ]]; do
         --node-timeout) NODE_READY_TIMEOUT="$2"; shift 2 ;;
         --longhorn-timeout) LH_RESTORE_TIMEOUT_ARG="$2"; shift 2 ;;
         --restore-only) RESTORE_ONLY=1; shift ;;
+        --if-free) IF_FREE=1; shift ;;
         *) log_error "Argument inconnu : $1"; usage; exit 1 ;;
     esac
 done
@@ -82,7 +87,15 @@ LH_RESTORE_TIMEOUT=$(lh_restore_timeout "$LH_RESTORE_TIMEOUT_ARG")
 # =============================================================================
 if [[ "$RESTORE_ONLY" == "1" ]]; then
     init_logging "rebuild-restore"
-    acquire_cluster_lock "rebuild-restore"
+    if [[ "$IF_FREE" == "1" ]]; then
+        # garde de la console : un cluster tenu n'est pas un échec
+        if ! acquire_cluster_lock "rebuild-restore" if-free; then
+            emit_event "complete" "done" "Cluster busy, nothing done"
+            exit 0
+        fi
+    else
+        acquire_cluster_lock "rebuild-restore"
+    fi
     emit_event "rebuild-restore" "running" "Re-enable Longhorn replica rebuild (wait up to ${LH_RESTORE_TIMEOUT}s)"
     if ! kc_quiet get crd settings.longhorn.io >/dev/null 2>&1; then
         [[ "$DRY_RUN" == "1" ]] || lh_marker clear || true
