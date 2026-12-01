@@ -85,8 +85,13 @@ tard. Rien n'est perdu, le marqueur de l'arrêt reste dans
 `<état>/longhorn-maintenance/<cluster>.json`.
 
 - Attendre : la console la réactive d'elle-même dès que Longhorn est prêt
-  (action `rebuild-restore` dans Activité), sauf si
-  `longhorn.auto_restore_rebuild` vaut `false`.
+  sur le cluster redémarré (action `rebuild-restore` dans Activité), sauf
+  si `longhorn.auto_restore_rebuild` vaut `false`. Elle n'agit pas tant que
+  le marqueur est plus récent que le démarrage de chaque `longhorn-manager`
+  prêt (par exemple un arrêt qui n'a pas éteint les nœuds, ou l'horloge de
+  l'hôte en avance sur les nœuds) : utiliser alors le bouton. Une action
+  dont l'étape `lock` dit « sautée » a trouvé un arrêt ou un démarrage lancé
+  depuis l'hôte ; la console réessaie dix minutes plus tard.
 - Ou lancer **Réactiver la reconstruction des répliques** dans la vue
   d'ensemble du cluster (admin), ou
   `harvester-startup.sh --cluster <nom> --restore-only`.
@@ -96,7 +101,7 @@ tard. Rien n'est perdu, le marqueur de l'arrêt reste dans
 
 La vue d'ensemble dit « pas par un arrêt de cette console » quand le réglage
 vaut `0` sans marqueur : quelqu'un l'a posé. La console n'y touche pas ; le
-bouton remet `5`.
+bouton remet `5`, un démarrage aussi.
 
 ### Les VMs restent `Halted` après démarrage
 

@@ -151,7 +151,11 @@ def read(state, cluster):
     silence, et on ne lit jamais au travers."""
     name = _check(cluster)
     try:
-        with sf.SafeDir.open_base(state) as base, base.open_rel(MARKER_DIR) as d:
+        base = sf.SafeDir.open_base(state)
+    except OSError:
+        return None                    # pas de répertoire d'état lisible : rien de connu
+    try:
+        with base, base.open_rel(MARKER_DIR) as d:
             raw = d.read(name, limit=MARKER_LIMIT)
     except FileNotFoundError:
         return None

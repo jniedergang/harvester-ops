@@ -83,9 +83,14 @@ warning. Longhorn was not ready within `--longhorn-timeout` (default 1200
 s): after a cold boot its webhook can answer late. Nothing is lost, the
 marker of the shutdown stays in `<state>/longhorn-maintenance/<cluster>.json`.
 
-- Wait: the console re-enables it by itself once Longhorn is ready (action
-  `rebuild-restore` in Activity), unless `longhorn.auto_restore_rebuild` is
-  `false`.
+- Wait: the console re-enables it by itself once Longhorn is ready on the
+  restarted cluster (action `rebuild-restore` in Activity), unless
+  `longhorn.auto_restore_rebuild` is `false`. It does not act while the
+  marker is more recent than the start of every ready `longhorn-manager`
+  (for example a shutdown that did not power the nodes off, or a host clock
+  ahead of the nodes): use the button then. An action whose step `lock`
+  says skipped found a shutdown or startup running from the host; the
+  console tries again ten minutes later.
 - Or run **Re-enable replica rebuild** in the cluster overview (admin), or
   `harvester-startup.sh --cluster <name> --restore-only`.
 - If it keeps failing, check Longhorn itself:
@@ -94,7 +99,7 @@ marker of the shutdown stays in `<state>/longhorn-maintenance/<cluster>.json`.
 
 The overview says "not by a shutdown of this console" when the setting is
 `0` without a marker: someone set it. The console leaves it alone; the
-button puts back `5`.
+button puts back `5`, and so does a startup.
 
 ### VMs stay in `Halted` after startup
 

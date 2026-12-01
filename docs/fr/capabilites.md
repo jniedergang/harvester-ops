@@ -48,14 +48,18 @@ console.
   (`--longhorn-timeout`, `longhorn.restore_timeout`, 1200 s par défaut) et
   remet cette valeur, relue. Si Longhorn n'est toujours pas prêt, le
   marqueur reste : la console termine d'elle-même dès que Longhorn est
-  prêt (action suivie `rebuild-restore`, interrupteur
-  `longhorn.auto_restore_rebuild: false`), ou un administrateur avec
+  prêt sur le cluster redémarré (action suivie `rebuild-restore`, sous le
+  verrou du cluster, interrupteur `longhorn.auto_restore_rebuild: false`),
+  ou un administrateur avec
   **Réactiver la reconstruction des répliques** dans la vue d'ensemble, ou
   `harvester-startup.sh --restore-only`. La vue d'ensemble et le menu des
   hôtes disent quand la reconstruction est coupée, y compris un 0 posé par
-  quelqu'un d'autre (jamais changé d'office). Vérifié par des tests contre
-  un cluster simulé ; un vrai démarrage à froid n'a pas été rejoué pour
-  cette version.
+  quelqu'un d'autre (jamais changé par la console d'elle-même ; un
+  démarrage remet toujours 5). Lancés par root sur l'hôte, l'arrêt et le
+  démarrage n'ouvrent jamais le marqueur, le verrou du cluster ni leur
+  journal par leur chemin (correctif de sécurité de la 2.11.1). Vérifié par
+  des tests contre un cluster simulé ; un vrai démarrage à froid n'a pas
+  été rejoué pour cette version.
 - **Groupes d'ordonnancement VM** — les VMs s'arrêtent/redémarrent par
   groupes configurables : séquentiel *entre* groupes, parallèle *dans* un
   groupe, avec priorité par groupe.

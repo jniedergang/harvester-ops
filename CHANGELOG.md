@@ -4,7 +4,52 @@ All notable changes to this project will be documented here.
 Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This file summarises each minor release; per-patch detail lives in `git log`.
 
-## [2.11.1] - 2026-12-01 - Longhorn replica rebuild restored after a slow cold boot, harvester-reports 0.3.0
+## [2.11.1] - 2026-12-01 - Security fix for the shutdown and startup run as root, Longhorn replica rebuild restored after a slow cold boot, harvester-reports 0.3.0
+
+### Security
+- **`harvester-shutdown.sh` and `harvester-startup.sh` run as root on the
+  console host could write, truncate or create a host file chosen by the
+  console account** (found during an internal review). Run with `sudo` on
+  the host, they write their log and the cluster lock in
+  `/var/log/harvester-ops`, which belongs to the `harvester-ops` account
+  and is mounted read-write in its container. They opened these files by
+  path: a symbolic link left there by a compromised console made root
+  truncate, append to or create a file anywhere on the host, and a FIFO
+  blocked the shutdown. When the lock was busy, root also printed the
+  content of the file the lock name pointed to. That is a path from the
+  console account to root on the host. Affected: 1.44.1 (the directory
+  given to the console account) to 2.11.0 for the logs, 1.44.10 to 2.11.0
+  for the lock. Shutdowns and startups run by the console itself were not
+  affected (they run as the console account). Fixed:
+  - **the cluster lock and the logs are opened through
+    `bin/lib/safe_fs.py`** by a small helper (`bin/lib/cli_files.py`): the
+    directory is held by a descriptor and the file opened without following
+    a link. The shell then reopens the file through `/proc/<pid>/fd/<n>`,
+    which names the open file, never a name of the directory. A log is a new
+    file (never a name already taken, links included), written through its
+    descriptor until the end; created by root, it stays root's and is
+    readable by the group of the directory (0640), so the Activity tab still
+    lists it. A link, FIFO, hard link or directory found in place of the
+    lock is removed or set aside, never followed, and a new lock file is
+    created; created by root, it is given to the owner of the directory so
+    the console can still take it. The holder's note is written and read
+    through the descriptor, size-capped and cleaned of control characters;
+  - **the Longhorn marker** added in this release
+    (`<state>/longhorn-maintenance/<cluster>.json`, see below) is written,
+    read and removed the same way: directory created with the owner read on
+    the descriptor of the state directory, file written under a new name
+    (`O_CREAT|O_EXCL|O_NOFOLLOW`) with its mode and owner set on its
+    descriptor, then renamed into place; a read refuses a link, a FIFO, a
+    hard link and a file over 64 KiB (such a marker counts as damaged:
+    value unknown, 5 is put back). The marker was never in a published
+    release.
+  - Every other write of the shutdown, the startup and `--restore-only`
+    was checked: the identity copy of the kubeconfig goes to a private
+    `mktemp` directory, the secret copies are made by `harvester-secrets`
+    (2.9.0 rules); nothing else is written in a directory of the console
+    account.
+- **Rolling back below 2.11.1** reinstalls the scripts of that version,
+  with this flaw.
 
 ### Fixed
 - **Replica rebuild left disabled after a startup.** On harv1 (Harvester
@@ -16,25 +61,40 @@ This file summarises each minor release; per-patch detail lives in `git log`.
   for Longhorn in a bounded window: `longhorn-manager` ready, setting
   readable, patch accepted and read back, each check shown as a progress
   step. Window: `--longhorn-timeout <s>`, else `longhorn.restore_timeout` in
-  `config.yaml`, else 1200 s.
+  `config.yaml`, else 1200 s. A per-engine read back
+  (`{"v1":"5","v2":"5"}` after setting `5`) counts as a success.
 - **The value put back is the one before the shutdown**, no longer a
   hard-coded 5. The shutdown records it in a marker of the state directory
-  (`<state>/longhorn-maintenance/<cluster>.json`, written atomically, mode
-  0600, one per cluster, given the owner of the state directory when root
-  writes it, so the console's service account can read and clear it); the
-  startup restores it, or 5 when it is unknown.
-  A value set meanwhile by someone is kept, and a cluster already at 0
-  before the shutdown is left at 0.
+  (`<state>/longhorn-maintenance/<cluster>.json`, mode 0600, one per
+  cluster, given the owner of the state directory when root writes it, so
+  the console's service account can read and clear it); the startup
+  restores it. Only a positive integer or a per-engine JSON value of
+  integers whose `v1` is not 0 is kept; anything else counts as unknown,
+  and 5 is put back. A value set meanwhile by someone is kept, and a cluster
+  already at 0 before the shutdown is left at 0.
+- **A startup without a marker still puts back 5** when it finds 0, as
+  before (shutdowns made by 2.11.0 and older leave no marker). Only the
+  console's automatic restore never changes a 0 without a marker.
+- The marker follows its cluster: removed when the cluster is deleted,
+  moved when it is renamed.
 
 ### Added
 - **Pending restore completed later.** When Longhorn is still not ready at
   the end of the window, the startup ends with a clear warning and keeps
-  the marker. The console then completes the restore by itself once
-  Longhorn is ready and no shutdown or startup runs on the cluster (console
-  actions, or the command-line lock read in `/proc/locks` without taking
-  it): tracked action `rebuild-restore`, author `console`, visible in
-  Activity. Kill-switch read at each pass: `longhorn: {auto_restore_rebuild:
-  false}`.
+  the marker. The console then completes the restore by itself, with the
+  tracked action `rebuild-restore` (author `console`, visible in Activity),
+  when all of these hold: Longhorn is ready; the cluster restarted after
+  the marker was set (every ready `longhorn-manager` container started
+  after it, so never right after a shutdown whose last node is still
+  powering off); no shutdown, startup or restore runs in the console. The
+  console cannot always see a shutdown or a startup run on the host: in
+  the packaged container, `/proc/locks` does not show the locks of host
+  processes. The action takes the cluster lock itself; when it is held, it
+  does nothing (step `lock` skipped, no failure) and the console tries
+  again ten minutes later. A stale marker (setting already restored) is
+  also removed by this action, under the lock, never by the console
+  directly. Kill-switch read at each pass: `longhorn:
+  {auto_restore_rebuild: false}`.
 - **Finding and action in the console.** The cluster overview shows a
   banner "Longhorn replica rebuild is disabled (0) since <time>;
   maintenance left by a shutdown", and the host menu a warning badge, both
@@ -44,7 +104,8 @@ This file summarises each minor release; per-patch detail lives in `git log`.
   set by someone else, and never changed automatically.
 - **Command line**: `harvester-startup.sh --cluster <name> --restore-only`
   (no power-on, no uncordon, no VM restart, no prompt; takes the cluster
-  lock), the command the console action runs.
+  lock), the command the console action runs; `--if-free` makes a busy
+  lock a no-op instead of an error (used by the automatic restore).
 
 ### Changed
 - **harvester-reports 0.3.0** embedded instead of 0.2.0 (wheel of the
@@ -65,24 +126,60 @@ This file summarises each minor release; per-patch detail lives in `git log`.
   recorded value too, and is refused while a `rebuild-restore` runs.
 - A `rebuild-restore` running on a cluster blocks its shutdown and startup
   in the console, and the reverse.
+- The Activity tab names the logs of `rebuild-restore` runs by their
+  cluster and action.
+- A warning about an unreadable `/proc/locks` no longer names one guard
+  only: both background guards read it.
 
 ### Tests
+- `tests/api/test_root_cli_no_follow_2111.py`: a link planted in place of
+  the marker directory, of the marker, of its temporary file (also swapped
+  for a link right after it is written) and under every temporary name; a
+  FIFO, a symbolic link, a hard link and an oversized file as marker; a
+  removal through a planted directory link; what root hands over (only
+  what it created, to the owner of the state directory); a link, a FIFO
+  and a hard link in place of the cluster lock, a busy lock whose name
+  points to a locked secret file; links planted under the next log names
+  and a log swapped for a link during the run; ownership and mode of what
+  root creates for the lock and the logs, a directory set aside, a lock
+  left to root by an older version, note lines that cannot be forged;
+  source checks of the marker module and of `common.sh`. 17 of its tests
+  fail on the previous development state (each for the reason it names:
+  target truncated or written, mode changed, owner changed by path, shell
+  blocked on a FIFO, secret printed).
 - `tests/api/test_longhorn_rebuild_restore_2111.py` runs the shutdown and
   restore functions of `common.sh` and `harvester-startup.sh --restore-only`
   against a simulated kubectl (late `longhorn-manager`, unreadable setting,
-  refused patches, patch accepted without effect, per-engine values, the
-  cluster lock); 28 of its tests fail on 2.11.0.
+  refused patches, patch accepted without effect, per-engine values and
+  read back, the cluster lock and `--if-free`), the value validation table,
+  the marker dated again by a new shutdown and the startup marker dated
+  before the power-on; 28 of its first tests fail on 2.11.0.
 - `tests/api/test_longhorn_rebuild_console_2111.py`: the action and its
   parity with the command line, busy rules, the finding in `/api/status`
-  and `/api/hosts`, the guard (marker only, Longhorn ready, busy, kill
-  switch, backoff, launch outside a request), the Storage fix value.
+  and `/api/hosts`, the guard (marker only, Longhorn ready, restart after
+  the marker, stale marker handed to the action, quiet retry when the host
+  holds the lock, kill switch, backoff, launch outside a request), the
+  Storage fix value. `tests/api/test_longhorn_marker_lifecycle_2111.py`:
+  marker removed with its cluster, moved with a rename.
 - `tests/e2e/test_longhorn_rebuild_2111.py`: overview banner, tooltip,
   button, French text, greyed button while busy, host menu badge.
 - Mutations, each caught: recorded value ignored, marker cleared on
   failure, no read-back, pending marker overwritten by a new shutdown,
   6-try cap, operator value overwritten, guard acting on a 0 without
   marker, guard ignoring busy, the CLI lock or the kill switch, restore
-  not counted as a sequence, a 0 without marker marked automatic.
+  not counted as a sequence, a 0 without marker marked automatic; and for
+  the review fixes (28 played, all caught): marker directory link refused
+  instead of replaced, marker not handed over, no size cap, unsafe marker
+  forgotten, link left in place of the directory, lock entry not replaced,
+  hard link accepted, log reopened by name, root log or lock not given its
+  owner, taken log name not skipped, no restart check, `any` instead of
+  `all`, same second counted as later, shutdown not dating the marker
+  again, startup marker dated at the end, guard ignoring the restart,
+  stale marker skipped by the guard, busy skip counted as a failure,
+  automatic restore without `--if-free`, `--if-free` exiting 3, 0 accepted
+  as a value, target not validated, `v1` at 0 accepted, marker kept on
+  delete or not moved on rename, strict read back, other non-zero read
+  back not kept.
 
 - harvester-reports: kind-to-rules cases for the VMI, KubeVirt and Setting
   kinds; with the real 0.3.0 wheel, every rule of its catalogue has its
@@ -94,16 +191,24 @@ This file summarises each minor release; per-patch detail lives in `git log`.
 
 ### Verified
 - Unit, API and browser tests above, and the full API and e2e suites.
+- Every case of the security fix played unprivileged in temporary
+  directories: the planted links, FIFOs and hard links, and what root would
+  hand over (recorded, not done).
 - harvester-reports 0.3.0: the release asset downloaded by hand has the
   pinned sha256; `pytest tests/api/test_reports_vendor_2110.py --live -k
   published` passes; the real-wheel contract tests pass with the wheel in
   `web/vendor` (`make vendor-reports`).
 
 ### Not verified
+- The shutdown and startup run as root on a real host after this fix:
+  ownership and modes of what root creates (lock given to the console
+  account, logs `root:harvester-ops` 0640) and the console reading them
+  from its container are verified with recorded calls only.
 - A real cold boot of a cluster with this release: harv1 was in use by
-  another session and no cluster was shut down for it. The waiting window
-  and the automatic completion are verified against a simulated cluster
-  only.
+  another session and no cluster was shut down for it. The waiting window,
+  the restart check (container start times against the marker, which
+  assumes host and node clocks in sync) and the automatic completion are
+  verified against a simulated cluster only.
 - harvester-reports 0.3.0 against a live cluster: no cluster was audited
   for this release; the new rules were read in the source, not seen on
   real VMs.

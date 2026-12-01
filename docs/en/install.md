@@ -467,6 +467,16 @@ installer needs is removed and the directory created again. The update to
 at once, install 2.8.3 with `sudo ./install.sh --upgrade`. Rolling back to
 an older release reinstalls its agent and installer, without this fix.
 
+**Security fix (2.11.1).** `harvester-shutdown.sh` and
+`harvester-startup.sh` run with `sudo` on the host write their log and the
+cluster lock in `/var/log/harvester-ops`, and the Longhorn marker in
+`/var/lib/harvester-ops/longhorn-maintenance/`. Since 2.11.1 they open
+these files by descriptor, without following links, like the agent. A log
+written by root stays owned by root and is readable by the `harvester-ops`
+group (0640), so the Activity tab still lists it; a lock created by root is
+given to the console account. Rolling back below 2.11.1 reinstalls the
+scripts without this fix.
+
 ## Secret store agent and OpenBao (2.9.0)
 
 `install.sh` (install and `--upgrade`) installs the secret store agent:

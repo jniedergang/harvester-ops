@@ -44,13 +44,17 @@ deployment. Available as auditable bash and mirrored in the console.
   (`--longhorn-timeout`, `longhorn.restore_timeout`, 1200 s by default)
   and puts that value back, read back. When Longhorn is still not ready,
   the marker stays: the console completes the restore by itself once
-  Longhorn is ready (tracked action `rebuild-restore`, kill-switch
+  Longhorn is ready on the restarted cluster (tracked action
+  `rebuild-restore`, under the cluster lock, kill-switch
   `longhorn.auto_restore_rebuild: false`), or an administrator does with
   **Re-enable replica rebuild** in the overview, or
   `harvester-startup.sh --restore-only`. The overview and the host menu
   say when rebuild is disabled, including a 0 set by someone else (never
-  changed automatically). Verified by tests against a simulated cluster;
-  a real cold boot was not replayed for this release.
+  changed by the console on its own; a startup still puts back 5). Run as
+  root on the host, the shutdown and the startup never open the marker,
+  the cluster lock or their log by path (security fix of 2.11.1).
+  Verified by tests against a simulated cluster; a real cold boot was not
+  replayed for this release.
 - **VM ordering groups** — VMs stop/restart in configurable groups:
   sequential *between* groups, parallel *within* a group, with per-group
   priority.

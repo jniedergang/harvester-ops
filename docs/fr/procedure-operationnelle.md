@@ -52,12 +52,18 @@ L'outillage garantit ces invariants en séquençant les opérations et en vérif
 L'arrêt met `concurrent-replica-rebuild-per-node-limit` à `0`. Il garde
 d'abord la valeur en place dans un marqueur du répertoire d'état
 (`/var/lib/harvester-ops/longhorn-maintenance/<cluster>.json`, mode 0600).
-Le démarrage remet cette valeur, ou `5` si elle est inconnue.
+Le démarrage remet cette valeur, ou `5` si elle est inconnue. Seul un entier
+positif, ou une valeur par moteur comme `{"v1":"3","v2":"3"}` dont `v1`
+n'est pas `0`, est gardé ; tout le reste compte comme inconnu. Un démarrage
+qui trouve `0` sans marqueur (arrêt fait par la 2.11.0 ou avant) remet
+aussi `5`.
 
 Après un démarrage à froid, Longhorn peut mettre 20 minutes ou plus à
 accepter le changement (son webhook répond tard). L'étape 4 du démarrage
 l'attend : elle vérifie que `longhorn-manager` est prêt, que le réglage se
-lit, puis le modifie et le relit. La fenêtre est bornée :
+lit, puis le modifie et le relit (une relecture par moteur comme
+`{"v1":"5","v2":"5"}` après avoir posé `5` compte comme faite). La fenêtre
+est bornée :
 `--longhorn-timeout <secondes>`, sinon `longhorn.restore_timeout` dans
 `config.yaml`, sinon 1200 secondes. Chaque vérification s'affiche comme une
 étape de progression.
@@ -66,20 +72,38 @@ Si Longhorn n'est toujours pas prêt à la fin de la fenêtre, le démarrage
 finit sur un avertissement et le marqueur reste. Le rétablissement se
 termine alors :
 
-- par la console, d'elle-même, dès que Longhorn est prêt et qu'aucun arrêt
-  ni démarrage ne tourne sur le cluster. Elle lance l'action suivie
-  `rebuild-restore` (auteur `console`, visible dans Activité). Interrupteur,
-  relu à chaque passage : `longhorn: {auto_restore_rebuild: false}` dans
-  `config.yaml` ;
+- par la console, d'elle-même, quand tout ceci est vrai : Longhorn est
+  prêt ; le cluster a redémarré depuis la pose du marqueur (chaque
+  conteneur `longhorn-manager` prêt a démarré après lui ; jamais juste
+  après un arrêt dont le dernier nœud s'éteint encore, et la comparaison
+  porte sur les horloges de l'hôte et des nœuds, à garder à l'heure) ;
+  aucun arrêt, démarrage ou rétablissement ne tourne dans la console. Elle
+  lance l'action suivie `rebuild-restore` (auteur `console`, visible dans
+  Activité), qui prend le verrou du cluster. La console empaquetée ne voit
+  pas le verrou d'une commande lancée sur l'hôte (son conteneur a son
+  propre espace de processus) : verrou tenu, l'action ne fait rien (étape
+  `lock` sautée, sans échec) et la console réessaie dix minutes plus tard.
+  Un marqueur dont le réglage a déjà été remis par quelqu'un est effacé par
+  la même action. Interrupteur, relu à chaque passage :
+  `longhorn: {auto_restore_rebuild: false}` dans `config.yaml` ;
 - par un administrateur, avec **Réactiver la reconstruction des répliques**
   dans la vue d'ensemble du cluster ;
 - en ligne de commande : `harvester-startup.sh --cluster <nom> --restore-only`
   (ni allumage, ni uncordon, ni redémarrage de VM, ni question ; prend le
-  verrou du cluster comme un arrêt ou un démarrage).
+  verrou du cluster comme un arrêt ou un démarrage ; avec `--if-free`, ne
+  fait rien et sort en 0 si le verrou est tenu).
 
 La vue d'ensemble du cluster et sa ligne dans le menu des hôtes disent quand
 la reconstruction est désactivée. Une valeur `0` posée par quelqu'un d'autre
-(sans marqueur) est aussi dite, mais jamais changée d'office.
+(sans marqueur) est aussi dite, mais jamais changée par la console d'elle-même.
+Le marqueur suit son cluster : effacé avec lui, déplacé quand il est renommé.
+
+Quand l'arrêt ou le démarrage est lancé par root sur l'hôte, le marqueur,
+le verrou du cluster et le journal ne sont jamais ouverts par leur chemin :
+un lien, un tube ou un lien physique trouvé à leur place est remplacé,
+jamais suivi (2.11.1). Un journal écrit par root est un fichier neuf à
+root, lisible par le groupe `harvester-ops` (0640) ; un verrou créé par root
+appartient au compte de la console, qui peut toujours le prendre.
 
 ```yaml
 longhorn:

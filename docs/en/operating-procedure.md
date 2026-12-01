@@ -51,32 +51,54 @@ The toolkit enforces these invariants by sequencing operations and verifying sta
 The shutdown sets `concurrent-replica-rebuild-per-node-limit` to `0`. It
 first records the value in place, in a marker of the state directory
 (`/var/lib/harvester-ops/longhorn-maintenance/<cluster>.json`, mode 0600).
-The startup puts that value back, or `5` when it is unknown.
+The startup puts that value back, or `5` when it is unknown. Only a positive
+integer, or a per-engine value such as `{"v1":"3","v2":"3"}` whose `v1` is
+not `0`, is kept; anything else counts as unknown. A startup that finds `0`
+without a marker (a shutdown made by 2.11.0 or older) also puts back `5`.
 
 After a cold boot, Longhorn can take 20 minutes or more to accept the
 change (its webhook answers late). The startup step 4 waits for it: it
 checks that `longhorn-manager` is ready, that the setting can be read,
-then patches it and reads it back. The window is bounded:
+then patches it and reads it back (a per-engine read back such as
+`{"v1":"5","v2":"5"}` after setting `5` counts as done). The window is
+bounded:
 `--longhorn-timeout <seconds>`, else `longhorn.restore_timeout` in
 `config.yaml`, else 1200 seconds. Each check is shown as a progress step.
 
 If Longhorn is still not ready at the end of the window, the startup ends
 with a warning and the marker stays. The restore is then completed:
 
-- by the console, on its own, once Longhorn is ready and no shutdown or
-  startup runs on the cluster. It launches the tracked action
-  `rebuild-restore` (author `console`, visible in Activity). Kill-switch,
-  read at each pass: `longhorn: {auto_restore_rebuild: false}` in
-  `config.yaml`;
+- by the console, on its own, once all of these hold: Longhorn is ready;
+  the cluster restarted after the marker was set (every ready
+  `longhorn-manager` container started after it; never right after a
+  shutdown whose last node is still powering off, and this compares host
+  and node clocks, keep them in sync); no shutdown, startup or restore runs
+  in the console. It launches the tracked action `rebuild-restore` (author
+  `console`, visible in Activity), which takes the cluster lock. The
+  packaged console cannot see a lock taken by a command run on the host
+  (its container has its own process namespace): when the lock is busy,
+  the action does nothing (step `lock` skipped, no failure) and the console
+  tries again ten minutes later. A marker whose setting was already put
+  back by someone is removed by the same action. Kill-switch, read at each
+  pass: `longhorn: {auto_restore_rebuild: false}` in `config.yaml`;
 - by an administrator, with **Re-enable replica rebuild** in the cluster
   overview;
 - on the command line: `harvester-startup.sh --cluster <name> --restore-only`
   (no power-on, no uncordon, no VM restart, no prompt; takes the cluster
-  lock like a shutdown or a startup).
+  lock like a shutdown or a startup; add `--if-free` to do nothing, exit 0,
+  when the lock is busy).
 
 The overview of the cluster and its line in the host menu say when replica
 rebuild is disabled. A value of `0` set by someone else (no marker) is
-shown too, but never changed automatically.
+shown too, but never changed by the console on its own. The marker follows
+its cluster: removed when the cluster is deleted, moved when it is renamed.
+
+When the shutdown or the startup is run as root on the host, the marker,
+the cluster lock and the log are never opened by their path: a link, FIFO
+or hard link found in their place is replaced, never followed (2.11.1). A
+log written by root is a new file owned by root, readable by the
+`harvester-ops` group (0640); a lock created by root belongs to the
+console account, so the console can still take it.
 
 ```yaml
 longhorn:

@@ -470,3 +470,17 @@ def test_common_sh_never_opens_the_log_dir_by_path():
                    '9>>', ': > "$_log_file"'):
         assert banned not in src, banned
     assert src.count('>&"$_log_fd"') >= 3
+
+
+def test_marker_read_without_a_usable_state_dir_knows_nothing(tmp_path):
+    """A state directory that is missing or is itself a link (the
+    administrator's choice, its parent belongs to root) is not read through,
+    and does not turn every cluster into a damaged marker."""
+    real = tmp_path / "real"
+    (real / lm.MARKER_DIR).mkdir(parents=True)
+    (real / lm.MARKER_DIR / "c1.json").write_text(json.dumps({"previous_value": "3"}))
+    (tmp_path / "state").symlink_to(real)
+    assert lm.read(tmp_path / "state", "c1") is None
+    assert lm.read(tmp_path / "missing", "c1") is None
+    with pytest.raises(OSError):
+        lm.write(tmp_path / "state", "c1", "4")

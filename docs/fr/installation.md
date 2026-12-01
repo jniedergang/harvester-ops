@@ -488,6 +488,16 @@ correctif tout de suite, installer la 2.8.3 avec `sudo ./install.sh
 --upgrade`. Revenir à une version plus ancienne réinstalle son agent et son
 installeur, sans ce correctif.
 
+**Correctif de sécurité (2.11.1).** `harvester-shutdown.sh` et
+`harvester-startup.sh` lancés avec `sudo` sur l'hôte écrivent leur journal
+et le verrou du cluster dans `/var/log/harvester-ops`, et le marqueur
+Longhorn dans `/var/lib/harvester-ops/longhorn-maintenance/`. Depuis la
+2.11.1, ils ouvrent ces fichiers par descripteur, sans suivre de lien,
+comme l'agent. Un journal écrit par root reste à root et se lit par le
+groupe `harvester-ops` (0640), l'onglet Activité le liste toujours ; un
+verrou créé par root est donné au compte de la console. Revenir sous la
+2.11.1 réinstalle les scripts sans ce correctif.
+
 ## Agent du magasin de secrets et OpenBao (2.9.0)
 
 `install.sh` (installation et `--upgrade`) installe l'agent du magasin de
