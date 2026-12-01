@@ -114,6 +114,17 @@ longhorn:
 > their logs, so the command line and the console see each other. Dry runs
 > are never blocked.
 
+> **Run with `sudo`, the tools work as `harvester-ops` (2.11.1).** Started
+> as root, `harvester-shutdown.sh`, `harvester-startup.sh`,
+> `harvester-status.sh` and the other tools that read declarations re-run
+> under the console account before reading anything: the declarations are
+> written by that account, and a kubeconfig or an SSH setting can ask for a
+> command to run. They use only what the console can read (`config.yaml`,
+> the console's kubeconfigs and keys); a file readable by root only must be
+> given to the `harvester-ops` group. Exit code 77: the `harvester-ops`
+> account does not exist on this host. Prompts read the standard input when
+> it is a terminal; Ctrl-C reaches the tool.
+
 ### Recommended: interactive mode
 
 For the first execution against a cluster, **always use `--interactive`**. The script pauses between every step so the operator can verify state and abort if anything is unexpected.

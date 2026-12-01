@@ -495,8 +495,15 @@ Longhorn dans `/var/lib/harvester-ops/longhorn-maintenance/`. Depuis la
 2.11.1, ils ouvrent ces fichiers par descripteur, sans suivre de lien,
 comme l'agent. Un journal écrit par root reste à root et se lit par le
 groupe `harvester-ops` (0640), l'onglet Activité le liste toujours ; un
-verrou créé par root est donné au compte de la console. Revenir sous la
-2.11.1 réinstalle les scripts sans ce correctif.
+verrou créé par root est donné au compte de la console. Lancés par root, ces
+scripts et tous les outils qui lisent des déclarations de clusters ou
+d'hôtes se relancent aussi sous le compte `harvester-ops` avant de les lire
+(un kubeconfig écrit par la console peut demander à `kubectl` de lancer une
+commande), dans une nouvelle session avec un environnement minimal, et le
+port, l'utilisateur et la clé SSH sont vérifiés et passés en arguments
+séparés. Ils n'utilisent alors que ce que la console peut lire : donner un
+kubeconfig ou une clé lisible par root seul au groupe `harvester-ops`.
+Revenir sous la 2.11.1 réinstalle les scripts sans ces correctifs.
 
 ## Agent du magasin de secrets et OpenBao (2.9.0)
 

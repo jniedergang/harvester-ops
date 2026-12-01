@@ -119,6 +119,18 @@ longhorn:
 > journaux, si bien que la ligne de commande et la console se voient. Les
 > simulations ne sont jamais bloquées.
 
+> **Lancés avec `sudo`, les outils travaillent en `harvester-ops` (2.11.1).**
+> Lancés par root, `harvester-shutdown.sh`, `harvester-startup.sh`,
+> `harvester-status.sh` et les autres outils qui lisent des déclarations se
+> relancent sous le compte de la console avant toute lecture : les
+> déclarations sont écrites par ce compte, et un kubeconfig ou un réglage
+> SSH peut demander l'exécution d'une commande. Ils n'utilisent que ce que
+> la console peut lire (`config.yaml`, les kubeconfigs et clés de la
+> console) ; un fichier lisible par root seul doit être donné au groupe
+> `harvester-ops`. Code de sortie 77 : le compte `harvester-ops` n'existe
+> pas sur cet hôte. Les questions lisent l'entrée standard quand c'est un
+> terminal ; Ctrl-C atteint l'outil.
+
 ### Recommandé : mode interactif
 
 Pour une première exécution sur un cluster, **toujours** utiliser `--interactive`. Le script fait une pause entre chaque étape pour permettre à l'opérateur de vérifier et d'interrompre si nécessaire.

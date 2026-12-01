@@ -41,6 +41,18 @@ Supprimer le pod fautif (ou son workload parent) avant de continuer.
 
 L'OS du node est déjà éteint ou injoignable. Le script log un warning mais continue — vérification manuelle recommandée.
 
+### `sudo harvester-...` sort en 77 ou ne lit pas un fichier (2.11.1)
+
+Lancés par root, les outils se relancent en `harvester-ops` avant de lire
+une déclaration. Sortie 77 : ce compte n'existe pas sur cet hôte (les
+lancer là où la console est installée). « Permission denied » sur un
+kubeconfig ou une clé SSH : le fichier n'est lisible que par root ; le
+donner au groupe `harvester-ops` (`chgrp harvester-ops <fichier>; chmod
+0640 <fichier>`) ou déclarer le cluster dans la console. « invalid SSH
+port/user/key » au chargement d'un cluster : corriger les réglages SSH de
+sa déclaration (port de 1 à 65535, utilisateur sans espace, chemin de clé
+qui ne commence pas par `-`).
+
 ## Pendant le démarrage
 
 ### L'API ne remonte pas

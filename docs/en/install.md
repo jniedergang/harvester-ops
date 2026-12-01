@@ -474,8 +474,14 @@ cluster lock in `/var/log/harvester-ops`, and the Longhorn marker in
 these files by descriptor, without following links, like the agent. A log
 written by root stays owned by root and is readable by the `harvester-ops`
 group (0640), so the Activity tab still lists it; a lock created by root is
-given to the console account. Rolling back below 2.11.1 reinstalls the
-scripts without this fix.
+given to the console account. Run as root, these scripts and every tool that
+reads cluster or host declarations also re-run under the `harvester-ops`
+account before reading them (a console-written kubeconfig can ask
+`kubectl` to run a command), in a new session with a minimal environment,
+and the SSH port, user and key are checked and passed as separate
+arguments. They can then use only what the console can read: give a
+root-only kubeconfig or key to the `harvester-ops` group. Rolling back below
+2.11.1 reinstalls the scripts without these fixes.
 
 ## Secret store agent and OpenBao (2.9.0)
 

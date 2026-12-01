@@ -7,6 +7,46 @@ This file summarises each minor release; per-patch detail lives in `git log`.
 ## [2.11.1] - 2026-12-01 - Security fix for the shutdown and startup run as root, Longhorn replica rebuild restored after a slow cold boot, harvester-reports 0.3.0
 
 ### Security
+- **The harvester-ops tools run as root on the console host executed what
+  the console account wrote in its declarations** (found during an internal
+  review). Run with `sudo`, `harvester-shutdown.sh`, `harvester-startup.sh`
+  (including `--restore-only`), `harvester-status.sh` and the Python tools
+  that read cluster or host declarations read them as root: the cluster
+  declarations of `<state>/clusters.d`, the kubeconfigs and SSH keys the
+  console stores, its SSH settings. A kubeconfig can ask `kubectl` to run a
+  command to get credentials (`exec` plugin), and the SSH port, key and user
+  were put on the `ssh` command line without quoting, so a compromised
+  console could have a command run as root on the host. That is a path from
+  the console account to root on the host. Affected: 1.78.0 (clusters
+  declared by the console in its state directory) to 2.11.0, and each
+  Python tool since it reads these declarations. Fixed:
+  - **run as root, every such tool re-runs under the `harvester-ops`
+    account before it reads anything** (`bin/lib/root_drop.py`, the rule of
+    `harvester-secrets` since 2.9.0): a child process drops groups, group
+    and user ids (real, effective and saved, checked, and a return to root
+    must fail), gets a minimal environment (fixed `PATH`, the account's
+    `HOME`, language, terminal, proxies and `HARVESTER_OPS_*` settings
+    only) and its own session, without the root terminal as controlling
+    terminal. The root parent only waits, relays Ctrl-C and returns the exit
+    code. The tool is refused (exit 77) when the account does not exist.
+    Tools covered: the three scripts above and `harvester-{kvm,resources,
+    capi,replication,folders,registry,containers,audit,artefacts,
+    vm-transfer,forklift,network,baremetal,plans,bookings,gpus}`.
+    `harvester-secrets` keeps its own drop; the update and secret store
+    agents stay root and read no declaration;
+  - **SSH settings are checked and passed as separate arguments**: port 1
+    to 65535, user made of letters, digits, `_`, `.` and `-`, key path not
+    starting with `-`; options built as an array, and `--` before the
+    destination.
+  - **What changes for administrators**: `sudo harvester-shutdown.sh ...`
+    (and the other tools) now does its work as `harvester-ops`. It can use
+    only what the console can read: `config.yaml` and the files of the
+    console, as before for the console itself; a kubeconfig or SSH key
+    readable by root only is no longer usable, give it to the
+    `harvester-ops` group or declare it in the console. Prompts still work:
+    without a controlling terminal, the tool reads its standard input when
+    it is a terminal. The log header says `user=harvester-ops (run as root
+    by <sudo user>)`.
 - **`harvester-shutdown.sh` and `harvester-startup.sh` run as root on the
   console host could write, truncate or create a host file chosen by the
   console account** (found during an internal review). Run with `sudo` on
@@ -49,7 +89,7 @@ This file summarises each minor release; per-patch detail lives in `git log`.
     (2.9.0 rules); nothing else is written in a directory of the console
     account.
 - **Rolling back below 2.11.1** reinstalls the scripts of that version,
-  with this flaw.
+  with these flaws.
 
 ### Fixed
 - **Replica rebuild left disabled after a startup.** On harv1 (Harvester
@@ -132,6 +172,20 @@ This file summarises each minor release; per-patch detail lives in `git log`.
   only: both background guards read it.
 
 ### Tests
+- `tests/api/test_root_cli_drop_2111.py`: with a fake `id` answering 0,
+  `harvester-status.sh`, `harvester-startup.sh --restore-only` and
+  `harvester-shutdown.sh --dry-run` against a console-declared cluster
+  whose kubeconfig carries an `exec` plugin (the real `kubectl` ran it on
+  the previous state, even in dry run; it never runs now); nine SSH
+  settings that tried to add an option or were out of range; each of the
+  16 Python tools re-run before anything else, with `os.geteuid` stubbed,
+  and none importing a project library before; the drop itself (order,
+  check, refused return to root, partial drop, missing or root account,
+  clean environment, signal relay, exit code, new session, a real
+  unprivileged fork refused). 50 of its tests fail on the previous state.
+  Twenty mutations played: nineteen caught; the twentieth (an error of the
+  drop calls swallowed) is equivalent, the identity check right after
+  refuses the half-dropped child.
 - `tests/api/test_root_cli_no_follow_2111.py`: a link planted in place of
   the marker directory, of the marker, of its temporary file (also swapped
   for a link right after it is written) and under every temporary name; a
@@ -193,13 +247,19 @@ This file summarises each minor release; per-patch detail lives in `git log`.
 - Unit, API and browser tests above, and the full API and e2e suites.
 - Every case of the security fix played unprivileged in temporary
   directories: the planted links, FIFOs and hard links, and what root would
-  hand over (recorded, not done).
+  hand over (recorded, not done); the `exec` plugin of a console kubeconfig
+  run by the real `kubectl` before the fix, never after.
 - harvester-reports 0.3.0: the release asset downloaded by hand has the
   pinned sha256; `pytest tests/api/test_reports_vendor_2110.py --live -k
   published` passes; the real-wheel contract tests pass with the wheel in
   `web/vendor` (`make vendor-reports`).
 
 ### Not verified
+- The tools run with `sudo` on a real host: the drop to `harvester-ops`
+  (ids, groups, session, environment), `kubectl` and `ssh` running as that
+  account, prompts read from standard input and Ctrl-C relayed are verified
+  unprivileged only (stubbed ids, fake `id`, recorded calls). To check on
+  the client VM during the release.
 - The shutdown and startup run as root on a real host after this fix:
   ownership and modes of what root creates (lock given to the console
   account, logs `root:harvester-ops` 0640) and the console reading them

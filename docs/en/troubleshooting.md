@@ -41,6 +41,17 @@ Delete the offending pod (or its parent workload) before continuing.
 
 The node OS is already down or unreachable. The script logs a warning but continues — manual verification recommended.
 
+### `sudo harvester-...` exits with 77 or cannot read a file (2.11.1)
+
+Run as root, the tools re-run as `harvester-ops` before reading any
+declaration. Exit 77: that account does not exist on this host (run them
+where the console is installed). "Permission denied" on a kubeconfig or an
+SSH key: the file is readable by root only; give it to the `harvester-ops`
+group (`chgrp harvester-ops <file>; chmod 0640 <file>`) or declare the
+cluster in the console. "invalid SSH port/user/key" when loading a
+cluster: fix the SSH settings of its declaration (port 1 to 65535, user
+without spaces, key path not starting with `-`).
+
 ## During startup
 
 ### API doesn't come up
