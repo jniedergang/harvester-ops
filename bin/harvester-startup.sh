@@ -21,6 +21,8 @@ API_TIMEOUT=600
 NODE_READY_TIMEOUT=900
 SKIP_VM_RESTART=0
 WAIT_BETWEEN_NODES=20
+RESTORE_ONLY=0
+LH_RESTORE_TIMEOUT_ARG=""
 
 usage() {
 cat <<'EOF'
@@ -37,6 +39,13 @@ Options:
       --skip-vm-restart     Don't restart VMs at the end
       --api-timeout <s>     API readiness timeout (default: 600)
       --node-timeout <s>    All-nodes-ready timeout (default: 900)
+      --longhorn-timeout <s>
+                            How long to wait for Longhorn before re-enabling
+                            replica rebuild (default: longhorn.restore_timeout
+                            in config.yaml, else 1200)
+      --restore-only        Only re-enable Longhorn replica rebuild (value
+                            recorded by the shutdown, else 5): no power-on,
+                            no uncordon, no VM restart, no prompt
   -h, --help                Show this help
 EOF
 }
@@ -49,15 +58,48 @@ while [[ $# -gt 0 ]]; do
         --skip-vm-restart) SKIP_VM_RESTART=1; shift ;;
         --api-timeout) API_TIMEOUT="$2"; shift 2 ;;
         --node-timeout) NODE_READY_TIMEOUT="$2"; shift 2 ;;
+        --longhorn-timeout) LH_RESTORE_TIMEOUT_ARG="$2"; shift 2 ;;
+        --restore-only) RESTORE_ONLY=1; shift ;;
         *) log_error "Argument inconnu : $1"; usage; exit 1 ;;
     esac
 done
 
 [[ -z "$CLUSTER_NAME" ]] && { log_error "--cluster requis"; usage; exit 1; }
 # Startup is inherently interactive (needs human to power on nodes)
-[[ "$ASSUME_YES" != "1" ]] && INTERACTIVE=1
+if [[ "$RESTORE_ONLY" == "1" ]]; then
+    INTERACTIVE=0          # 2.11.1 : rétablissement seul, sans question
+elif [[ "$ASSUME_YES" != "1" ]]; then
+    INTERACTIVE=1
+fi
 
 load_cluster "$CLUSTER_NAME"
+LH_RESTORE_TIMEOUT=$(lh_restore_timeout "$LH_RESTORE_TIMEOUT_ARG")
+
+# =============================================================================
+# 2.11.1 : --restore-only, rétablir la reconstruction des répliques Longhorn
+# laissée coupée par un arrêt (pendant ligne de commande de l'action de la
+# console « Réactiver la reconstruction des répliques »)
+# =============================================================================
+if [[ "$RESTORE_ONLY" == "1" ]]; then
+    init_logging "rebuild-restore"
+    acquire_cluster_lock "rebuild-restore"
+    emit_event "rebuild-restore" "running" "Re-enable Longhorn replica rebuild (wait up to ${LH_RESTORE_TIMEOUT}s)"
+    if ! kc_quiet get crd settings.longhorn.io >/dev/null 2>&1; then
+        [[ "$DRY_RUN" == "1" ]] || lh_marker clear || true
+        emit_event "rebuild-restore" "skipped" "Longhorn not installed"
+        log_info "Pas de CRD Longhorn : rien à rétablir"
+        exit 0
+    fi
+    if lh_rebuild_restore "$LH_RESTORE_TIMEOUT" "rebuild-restore"; then
+        emit_event "rebuild-restore" "done" "Replica rebuild enabled"
+        emit_event "complete" "done" "Replica rebuild restore complete"
+        exit 0
+    fi
+    emit_event "rebuild-restore" "error" "Replica rebuild still disabled after ${LH_RESTORE_TIMEOUT}s"
+    emit_event "complete" "error" "Replica rebuild still disabled"
+    exit 1
+fi
+
 init_logging "startup"
 acquire_cluster_lock "startup"
 
@@ -212,38 +254,21 @@ step_restore_cluster_state() {
     # passent Ready bien avant que le webhook de Longhorn ne réponde. Le
     # 09/09/2026 il a échoué et l'étape a quand même annoncé « rebuild ON » :
     # harv1 a tourné SIX JOURS avec la reconstruction de réplicas désactivée,
-    # sans que rien ne le signale. D'où la reprise, puis la vérification de
-    # la valeur réellement en place.
+    # sans que rien ne le signale. Le 01/12/2026, la reprise (6 essais en
+    # 60 s) a abandonné : après un démarrage à froid, le webhook a mis plus de
+    # 20 minutes à répondre. 2.11.1 : attente bornée et réglable
+    # (--longhorn-timeout, longhorn.restore_timeout), valeur d'avant l'arrêt
+    # (marqueur), relecture ; en cas d'échec, le marqueur reste et la console
+    # termine le rétablissement (lh_rebuild_restore, common.sh).
     local rebuild_ok=0
     if kc_quiet get crd settings.longhorn.io >/dev/null 2>&1; then
-        log_info "Réactivation du rebuild Longhorn"
-        local attempt value
-        for attempt in 1 2 3 4 5 6; do
-            if [[ "$DRY_RUN" == "1" ]]; then
-                run kubectl --kubeconfig="$KUBECONFIG_PATH" -n longhorn-system patch settings.longhorn.io \
-                    concurrent-replica-rebuild-per-node-limit --type=merge -p '{"value":"5"}'
-                rebuild_ok=1
-                break
-            fi
-            if kubectl --kubeconfig="$KUBECONFIG_PATH" -n longhorn-system patch settings.longhorn.io \
-                   concurrent-replica-rebuild-per-node-limit \
-                   --type=merge -p '{"value":"5"}' >/dev/null 2>&1; then
-                # Relire : un patch accepté qui ne prend pas laisserait le
-                # cluster en mode maintenance sans que rien ne le dise.
-                value=$(kc_quiet -n longhorn-system get settings.longhorn.io \
-                        concurrent-replica-rebuild-per-node-limit \
-                        -o jsonpath='{.value}' 2>/dev/null)
-                if [[ "$value" != "0" && -n "$value" ]]; then
-                    rebuild_ok=1
-                    log_ok "Rebuild Longhorn réactivé (valeur $value)"
-                    break
-                fi
-            fi
-            (( attempt < 6 )) && { log_info "  → Longhorn pas encore prêt, nouvelle tentative dans 10 s ($attempt/6)"; sleep 10; }
-        done
-        (( rebuild_ok == 0 )) && log_warn "Rebuild Longhorn NON réactivé — la reconstruction de réplicas reste désactivée"
+        log_info "Réactivation du rebuild Longhorn (attente de Longhorn jusqu'à ${LH_RESTORE_TIMEOUT} s)"
+        if lh_rebuild_restore "$LH_RESTORE_TIMEOUT" "restore"; then
+            rebuild_ok=1
+        fi
     else
         rebuild_ok=1          # pas de Longhorn sur ce cluster : rien à restaurer
+        [[ "$DRY_RUN" == "1" ]] || lh_marker clear || true
         log_info "Pas de CRD Longhorn — étape sans objet"
     fi
 

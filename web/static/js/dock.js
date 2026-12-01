@@ -44,6 +44,8 @@ const Dock = (() => {
       'vm-restart':        90,
       'complete':         100,
     },
+    // 2.11.1 : rétablissement de la reconstruction Longhorn seul
+    'rebuild-restore': { 'rebuild-restore': 50, 'complete': 100 },
     'vm-start':    { 'patch': 30, 'wait': 100 },
     'vm-stop':     { 'patch': 30, 'wait': 100 },
     'vm-manual':   { 'patch': 100 },

@@ -6203,3 +6203,16 @@ pre.eso-yaml { white-space: pre; overflow-x: auto; }
 }
 /* les noms de clusters gardent leur casse (le style des libellés de formulaire les met en capitales) */
 .rpt-clusters label { text-transform: none; letter-spacing: normal; font-size: 13px; font-weight: normal; }
+
+/* 2.11.1 : reconstruction des répliques Longhorn laissée coupée (vue
+   d'ensemble du cluster, pastille du menu des hôtes) */
+.lh-rebuild-finding {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px;
+  margin: 0 0 12px; padding: 8px 12px; border-radius: 8px;
+  border: 1px solid var(--warn); font-size: 12.5px;
+}
+.lh-rebuild-finding[hidden] { display: none; }
+.lh-rebuild-finding > svg { color: var(--warn); flex: none; }
+.lh-rebuild-finding .lh-rebuild-text { flex: 1 1 320px; }
+.hnav-lh-badge { display: inline-flex; align-items: center; color: var(--warn); flex: none; text-decoration: none; }
+body.sidebar-collapsed .hnav-lh-badge { display: none; }

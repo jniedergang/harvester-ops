@@ -751,3 +751,171 @@ preflight() {
     emit_event "preflight" "done" "Cluster accessible"
     log_ok "Cluster accessible — $(kc_quiet get nodes --no-headers | wc -l) nodes"
 }
+
+# -----------------------------------------------------------------------------
+# 2.11.1 : reconstruction des répliques Longhorn, coupée à l'arrêt, rétablie
+# au démarrage (ou plus tard, par la console)
+# -----------------------------------------------------------------------------
+# Le démarrage ne réessayait que 6 fois en 60 s. Après un démarrage à froid,
+# le webhook de Longhorn met souvent 20 à 25 minutes à répondre (vécu sur
+# harv1 le 01/12/2026, après le 09/09/2026) : le démarrage abandonnait et le
+# cluster tournait sans reconstruction de répliques. Désormais :
+#   - l'arrêt garde la valeur d'avant dans un marqueur (longhorn_maint.py) ;
+#   - le rétablissement attend Longhorn dans une fenêtre bornée et réglable,
+#     remet CETTE valeur, la relit, puis efface le marqueur ;
+#   - s'il n'y arrive pas, le marqueur reste : la console (ou
+#     `harvester-startup.sh --restore-only`) termine plus tard.
+LH_SETTING="concurrent-replica-rebuild-per-node-limit"
+LH_RESTORE_TIMEOUT_DEFAULT=1200
+: "${LH_RESTORE_INTERVAL:=15}"
+
+lh_marker() {
+    python3 "$_HOPS_LIB_DIR/longhorn_maint.py" "$@" \
+        --state-dir "$HARVESTER_OPS_STATE_DIR" --cluster "$CLUSTER_NAME"
+}
+
+lh_setting_value() {
+    kc_quiet --request-timeout=30s -n longhorn-system get settings.longhorn.io "$LH_SETTING" \
+        -o jsonpath='{.value}' 2>/dev/null
+}
+
+lh_manager_ready() {
+    local n
+    n=$(kc_quiet --request-timeout=30s -n longhorn-system get daemonset longhorn-manager \
+        -o jsonpath='{.status.numberReady}' 2>/dev/null) || return 1
+    [[ "$n" =~ ^[0-9]+$ ]] && (( n >= 1 ))
+}
+
+lh_patch_value() {
+    kubectl --kubeconfig="$KUBECONFIG_PATH" --request-timeout=30s -n longhorn-system \
+        patch settings.longhorn.io "$LH_SETTING" --type=merge -p "$(lh_marker patch-body "$1")" >/dev/null 2>&1
+}
+
+# Délai d'attente de Longhorn au rétablissement : option > config.yaml
+# (`longhorn.restore_timeout`) > 1200 s. Une valeur invalide est dite.
+#   lh_restore_timeout [valeur de l'option]
+lh_restore_timeout() {
+    local v="${1:-}" from="--longhorn-timeout"
+    if [[ -z "$v" && -f "$HARVESTER_OPS_CONFIG" ]] && command -v yq >/dev/null 2>&1; then
+        v=$(yq -r '.longhorn.restore_timeout // ""' "$HARVESTER_OPS_CONFIG" 2>/dev/null) || v=""
+        [[ "$v" == "null" ]] && v=""
+        from="longhorn.restore_timeout"
+    fi
+    if [[ -z "$v" ]]; then
+        echo "$LH_RESTORE_TIMEOUT_DEFAULT"
+    elif [[ "$v" =~ ^[0-9]+$ ]] && (( v >= 1 )); then
+        echo "$v"
+    else
+        log_warn "$from invalide ($v) : ${LH_RESTORE_TIMEOUT_DEFAULT} s / invalid, using the default"
+        echo "$LH_RESTORE_TIMEOUT_DEFAULT"
+    fi
+}
+
+# Arrêt : garde la valeur d'avant, puis met le réglage à 0. Rend 1 si le
+# patch a échoué (le marqueur fraîchement écrit est alors retiré : rien n'a
+# changé sur le cluster).
+lh_rebuild_enter_maintenance() {
+    local current="" state="none" wrote=0
+    current=$(lh_setting_value) || current=""
+    if [[ "$DRY_RUN" == "1" ]]; then
+        log_info "[DRY-RUN] valeur actuelle ${current:-inconnue} gardée dans $(lh_marker path 2>/dev/null || echo 'le marqueur')"
+        run kubectl --kubeconfig="$KUBECONFIG_PATH" -n longhorn-system patch settings.longhorn.io \
+            "$LH_SETTING" --type=merge -p '{"value":"0"}'
+        return 0
+    fi
+    state=$(lh_marker state 2>/dev/null) || state="none"
+    if [[ "$state" == "maintenance" ]] && { [[ -z "$current" ]] || lh_marker is-zero "$current"; }; then
+        # rétablissement précédent pas terminé : la valeur d'avant est déjà gardée
+        log_info "Marqueur de maintenance déjà présent : valeur d'avant conservée ($(lh_marker target 2>/dev/null))"
+    elif [[ -n "$current" ]] && lh_marker is-zero "$current"; then
+        # déjà 0 avant l'arrêt, posé par quelqu'un : le démarrage le laissera
+        if lh_marker write --previous 0 --no-maintenance; then
+            log_info "$LH_SETTING déjà à 0 avant l'arrêt : laissé tel quel, le démarrage n'y touchera pas"
+        else
+            log_warn "Marqueur non écrit ($(lh_marker path 2>/dev/null)) : le démarrage remettra la valeur par défaut"
+        fi
+        return 0
+    elif lh_marker write --previous "$current"; then
+        wrote=1
+        log_info "Valeur d'avant gardée : ${current:-inconnue} / previous value recorded"
+    else
+        log_warn "Marqueur non écrit ($(lh_marker path 2>/dev/null)) : le démarrage remettra la valeur par défaut"
+    fi
+    if lh_patch_value 0; then
+        log_ok "Reconstruction des répliques coupée ($LH_SETTING = 0)"
+        return 0
+    fi
+    log_warn "patch concurrent-rebuild échoué"
+    if (( wrote == 1 )); then
+        lh_marker clear || true
+    fi
+    return 1
+}
+
+# Rétablissement : attend Longhorn (longhorn-manager prêt, réglage lisible,
+# patch accepté puis relu) au plus `timeout` secondes, en émettant la
+# progression sur l'étape `step`. Rend 0 si la reconstruction est rétablie
+# (ou s'il n'y avait rien à rétablir), 1 sinon : le marqueur reste.
+#   lh_rebuild_restore <timeout> <step>
+lh_rebuild_restore() {
+    local timeout="${1:-$LH_RESTORE_TIMEOUT_DEFAULT}" step="${2:-restore}"
+    local state target value="" stage="" elapsed
+    state=$(lh_marker state 2>/dev/null) || state="none"
+    target=$(lh_marker target 2>/dev/null) || target="5"
+    if [[ "$DRY_RUN" == "1" ]]; then
+        run kubectl --kubeconfig="$KUBECONFIG_PATH" -n longhorn-system patch settings.longhorn.io \
+            "$LH_SETTING" --type=merge -p "$(lh_marker patch-body "$target")"
+        return 0
+    fi
+    if [[ "$state" == "no-maintenance" ]]; then
+        lh_marker clear || true
+        log_info "$LH_SETTING était déjà à 0 avant l'arrêt : laissé tel quel"
+        return 0
+    fi
+    local start=$SECONDS
+    local deadline=$(( SECONDS + timeout ))
+    while :; do
+        value=""
+        if ! lh_manager_ready; then
+            stage="longhorn-manager not ready"
+        elif ! value=$(lh_setting_value) || [[ -z "$value" ]]; then
+            stage="setting not readable"
+        elif ! lh_marker is-zero "$value"; then
+            if [[ "$state" == "none" ]]; then
+                log_ok "Reconstruction des répliques déjà active ($LH_SETTING = $value)"
+            elif lh_marker same "$value" "$target"; then
+                log_ok "Reconstruction des répliques déjà rétablie ($LH_SETTING = $value)"
+            else
+                # quelqu'un l'a réglée entre-temps : sa valeur l'emporte
+                log_info "$LH_SETTING déjà réglé à $value (valeur d'avant : $target) : laissé tel quel"
+            fi
+            lh_marker clear || true
+            return 0
+        elif ! lh_patch_value "$target"; then
+            stage="patch refused (Longhorn webhook not ready)"
+        else
+            # relire : un patch accepté qui ne prend pas laisserait le cluster
+            # en maintenance sans que rien ne le dise
+            value=$(lh_setting_value) || value=""
+            if [[ -n "$value" ]] && lh_marker same "$value" "$target"; then
+                lh_marker clear || true
+                log_ok "Rebuild Longhorn réactivé (valeur $value)"
+                return 0
+            fi
+            stage="patch not applied (read back: ${value:-nothing})"
+        fi
+        (( SECONDS >= deadline )) && break
+        elapsed=$(( SECONDS - start ))
+        emit_event "$step" "progress" "waiting for Longhorn: $stage (${elapsed}s/${timeout}s)"
+        log_info "  -> Longhorn pas encore prêt : $stage (${elapsed}/${timeout} s)"
+        sleep "$LH_RESTORE_INTERVAL"
+    done
+    if [[ "$state" == "none" ]] && { [[ -z "$value" ]] || lh_marker is-zero "$value"; }; then
+        # aucune trace (arrêt d'avant la 2.11.1) : en poser une, valeur
+        # d'avant inconnue, pour que le rétablissement se termine plus tard
+        lh_marker write --origin startup || true
+    fi
+    log_warn "Rebuild Longhorn NON réactivé après ${timeout} s ($stage) : la reconstruction de réplicas reste désactivée"
+    log_warn "Replica rebuild NOT re-enabled; it is completed by the console once Longhorn is ready, or by: harvester-startup.sh --cluster $CLUSTER_NAME --restore-only"
+    return 1
+}

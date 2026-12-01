@@ -150,19 +150,18 @@ def test_a_failed_rebuild_patch_is_not_announced_as_success():
     assert "rebuild_ok" in step
 
 
-def test_the_patch_is_retried_because_longhorn_lags_behind_the_nodes():
+def test_the_patch_waits_for_longhorn_and_reads_the_value_back():
+    """2.11.1 : la reprise de 6 essais en 60 s a abandonné le 01/12/2026
+    (webhook prêt après plus de 20 minutes). L'étape délègue à
+    lh_rebuild_restore (common.sh) : attente bornée et réglable, patch puis
+    relecture. Comportement exercé contre un faux kubectl dans
+    test_longhorn_rebuild_restore_2111.py."""
     step = restore_step()
-    assert "for attempt in" in step, \
-        "sans reprise, le patch retombe sur la fenêtre où Longhorn n'est pas prêt"
-    assert "sleep 10" in step
-
-
-def test_the_value_is_read_back_after_patching():
-    """Un patch accepté n'est pas un patch appliqué : relire est le seul
-    moyen de savoir si le cluster est vraiment sorti du mode maintenance."""
-    step = restore_step()
-    assert "jsonpath='{.value}'" in step
-    assert '"$value" != "0"' in step
+    assert 'lh_rebuild_restore "$LH_RESTORE_TIMEOUT"' in step
+    common = (ROOT / "bin" / "lib" / "common.sh").read_text()
+    body = common[common.index("lh_rebuild_restore() {"):].split("\n}", 1)[0]
+    assert "jsonpath='{.value}'" in common and "lh_setting_value" in body
+    assert 'lh_marker same "$value" "$target"' in body
 
 
 def test_a_failed_uncordon_is_reported():

@@ -26,7 +26,7 @@ The toolkit enforces these invariants by sequencing operations and verifying sta
 | 1 | etcd snapshot | `etcdctl snapshot save` on a CP node | Disaster-recovery insurance |
 | 2 | Stop VMs | Patch each `VirtualMachine` with `spec.runStrategy: Halted` | Triggers ACPI shutdown of the guest |
 | 3 | Wait VMIs gone | Poll until no `VirtualMachineInstance` remains | Confirms guests are fully off |
-| 4 | Longhorn maintenance | Set `concurrent-replica-rebuild-per-node-limit=0`, wait for `volumes.status.state == detached` | Prevents unnecessary rebuilds during/after shutdown |
+| 4 | Longhorn maintenance | Record the current `concurrent-replica-rebuild-per-node-limit`, set it to `0`, wait for `volumes.status.state == detached` | Prevents unnecessary rebuilds during/after shutdown |
 | 5 | Cordon nodes | `kubectl cordon` every node | Prevents rescheduling during the shutdown window |
 | 6 | Shutdown workers | `ssh <worker> 'sudo shutdown -h +0'` | Workers can go first — they hold no quorum |
 | 7 | Shutdown control-plane | Same, in reverse hostname order, with `--node-shutdown-delay` between each | The last CP standing keeps the most recent etcd state |
@@ -43,8 +43,46 @@ The toolkit enforces these invariants by sequencing operations and verifying sta
 | 1 | Power on first CP | Operator powers on the **last CP shut down** via iLO/iDRAC/IPMI. The script then waits for `/readyz` on the API |
 | 2 | Power on remaining nodes | Other CPs, then workers, one at a time |
 | 3 | Wait Nodes Ready | Poll until every node reports `Ready` |
-| 4 | Restore cluster state | Re-enable Longhorn rebuild, `uncordon` all nodes |
+| 4 | Restore cluster state | Wait for Longhorn (bounded window), put back the recorded rebuild limit, `uncordon` all nodes |
 | 5 | Restart VMs | Set every `runStrategy: Halted` VM back to `Always` |
+
+### Longhorn replica rebuild after a cold boot (2.11.1)
+
+The shutdown sets `concurrent-replica-rebuild-per-node-limit` to `0`. It
+first records the value in place, in a marker of the state directory
+(`/var/lib/harvester-ops/longhorn-maintenance/<cluster>.json`, mode 0600).
+The startup puts that value back, or `5` when it is unknown.
+
+After a cold boot, Longhorn can take 20 minutes or more to accept the
+change (its webhook answers late). The startup step 4 waits for it: it
+checks that `longhorn-manager` is ready, that the setting can be read,
+then patches it and reads it back. The window is bounded:
+`--longhorn-timeout <seconds>`, else `longhorn.restore_timeout` in
+`config.yaml`, else 1200 seconds. Each check is shown as a progress step.
+
+If Longhorn is still not ready at the end of the window, the startup ends
+with a warning and the marker stays. The restore is then completed:
+
+- by the console, on its own, once Longhorn is ready and no shutdown or
+  startup runs on the cluster. It launches the tracked action
+  `rebuild-restore` (author `console`, visible in Activity). Kill-switch,
+  read at each pass: `longhorn: {auto_restore_rebuild: false}` in
+  `config.yaml`;
+- by an administrator, with **Re-enable replica rebuild** in the cluster
+  overview;
+- on the command line: `harvester-startup.sh --cluster <name> --restore-only`
+  (no power-on, no uncordon, no VM restart, no prompt; takes the cluster
+  lock like a shutdown or a startup).
+
+The overview of the cluster and its line in the host menu say when replica
+rebuild is disabled. A value of `0` set by someone else (no marker) is
+shown too, but never changed automatically.
+
+```yaml
+longhorn:
+  restore_timeout: 1200         # seconds the startup waits for Longhorn
+  auto_restore_rebuild: true    # the console completes a pending restore
+```
 
 ## 4. Running the procedure
 

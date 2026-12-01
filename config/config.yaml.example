@@ -11,6 +11,11 @@ settings:
   default_volume_timeout: 180      # seconds, Longhorn volume detach
   node_shutdown_delay: 15          # seconds between node shutdowns
 
+# Longhorn replica rebuild, switched off by a shutdown (2.11.1).
+# longhorn:
+#   restore_timeout: 1200          # seconds the startup waits for Longhorn
+#   auto_restore_rebuild: true     # false: the console never completes a pending restore
+
 # Web UI settings (only used by the Flask service)
 web:
   bind_host: 0.0.0.0

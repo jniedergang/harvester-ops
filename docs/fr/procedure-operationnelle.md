@@ -26,7 +26,7 @@ L'outillage garantit ces invariants en séquençant les opérations et en vérif
 | 1 | Snapshot etcd | `etcdctl snapshot save` sur un CP | Assurance disaster-recovery |
 | 2 | Arrêt VMs | Patch chaque `VirtualMachine` avec `spec.runStrategy: Halted` | Déclenche un ACPI shutdown du guest |
 | 3 | Attente VMIs disparues | Polling jusqu'à plus de `VirtualMachineInstance` | Confirme que les guests sont OFF |
-| 4 | Mode maintenance Longhorn | `concurrent-replica-rebuild-per-node-limit=0`, attente `volumes.status.state == detached` | Évite des rebuilds inutiles |
+| 4 | Mode maintenance Longhorn | Valeur de `concurrent-replica-rebuild-per-node-limit` gardée, mise à `0`, attente `volumes.status.state == detached` | Évite des rebuilds inutiles |
 | 5 | Cordon des nodes | `kubectl cordon` sur chaque node | Empêche le re-scheduling pendant l'extinction |
 | 6 | Extinction des workers | `ssh <worker> 'sudo shutdown -h +0'` | Les workers n'ont pas de quorum |
 | 7 | Extinction du control-plane | Idem, ordre inverse des hostnames, délai `--node-shutdown-delay` entre chaque | Le dernier CP éteint garde l'etcd le plus récent |
@@ -44,8 +44,48 @@ L'outillage garantit ces invariants en séquençant les opérations et en vérif
 | 1 | Démarrage du premier CP | L'opérateur allume **le dernier CP éteint** via iLO/iDRAC/IPMI. Le script attend `/readyz` sur l'API |
 | 2 | Démarrage des autres nodes | Autres CPs puis workers, un par un |
 | 3 | Attente Nodes Ready | Polling jusqu'à ce que tous les nodes reportent `Ready` |
-| 4 | Restauration | Réactivation du rebuild Longhorn, `uncordon` de tous les nodes |
+| 4 | Restauration | Attente de Longhorn (fenêtre bornée), remise de la valeur gardée, `uncordon` de tous les nodes |
 | 5 | Redémarrage des VMs | Tous les VMs en `runStrategy: Halted` repassent à `Always` |
+
+### Reconstruction des répliques Longhorn après un démarrage à froid (2.11.1)
+
+L'arrêt met `concurrent-replica-rebuild-per-node-limit` à `0`. Il garde
+d'abord la valeur en place dans un marqueur du répertoire d'état
+(`/var/lib/harvester-ops/longhorn-maintenance/<cluster>.json`, mode 0600).
+Le démarrage remet cette valeur, ou `5` si elle est inconnue.
+
+Après un démarrage à froid, Longhorn peut mettre 20 minutes ou plus à
+accepter le changement (son webhook répond tard). L'étape 4 du démarrage
+l'attend : elle vérifie que `longhorn-manager` est prêt, que le réglage se
+lit, puis le modifie et le relit. La fenêtre est bornée :
+`--longhorn-timeout <secondes>`, sinon `longhorn.restore_timeout` dans
+`config.yaml`, sinon 1200 secondes. Chaque vérification s'affiche comme une
+étape de progression.
+
+Si Longhorn n'est toujours pas prêt à la fin de la fenêtre, le démarrage
+finit sur un avertissement et le marqueur reste. Le rétablissement se
+termine alors :
+
+- par la console, d'elle-même, dès que Longhorn est prêt et qu'aucun arrêt
+  ni démarrage ne tourne sur le cluster. Elle lance l'action suivie
+  `rebuild-restore` (auteur `console`, visible dans Activité). Interrupteur,
+  relu à chaque passage : `longhorn: {auto_restore_rebuild: false}` dans
+  `config.yaml` ;
+- par un administrateur, avec **Réactiver la reconstruction des répliques**
+  dans la vue d'ensemble du cluster ;
+- en ligne de commande : `harvester-startup.sh --cluster <nom> --restore-only`
+  (ni allumage, ni uncordon, ni redémarrage de VM, ni question ; prend le
+  verrou du cluster comme un arrêt ou un démarrage).
+
+La vue d'ensemble du cluster et sa ligne dans le menu des hôtes disent quand
+la reconstruction est désactivée. Une valeur `0` posée par quelqu'un d'autre
+(sans marqueur) est aussi dite, mais jamais changée d'office.
+
+```yaml
+longhorn:
+  restore_timeout: 1200         # secondes d'attente de Longhorn au démarrage
+  auto_restore_rebuild: true    # la console termine un rétablissement en attente
+```
 
 ## 4. Exécution
 

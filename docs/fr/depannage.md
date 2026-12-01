@@ -76,6 +76,28 @@ Causes courantes :
 - Plugin CNI pas prêt (Calico/Multus). Vérifier `kubectl -n kube-system get pods | grep -E 'calico|multus'`.
 - Container runtime (containerd) n'a pas démarré. Relancer `rke2-agent`.
 
+### La reconstruction des répliques reste désactivée après un démarrage (2.11.1)
+
+Le journal du démarrage dit `Rebuild Longhorn NON réactivé` et l'étape 4
+finit en avertissement. Longhorn n'était pas prêt dans `--longhorn-timeout`
+(1200 s par défaut) : après un démarrage à froid, son webhook peut répondre
+tard. Rien n'est perdu, le marqueur de l'arrêt reste dans
+`<état>/longhorn-maintenance/<cluster>.json`.
+
+- Attendre : la console la réactive d'elle-même dès que Longhorn est prêt
+  (action `rebuild-restore` dans Activité), sauf si
+  `longhorn.auto_restore_rebuild` vaut `false`.
+- Ou lancer **Réactiver la reconstruction des répliques** dans la vue
+  d'ensemble du cluster (admin), ou
+  `harvester-startup.sh --cluster <nom> --restore-only`.
+- Si l'échec se répète, vérifier Longhorn lui-même :
+  `kubectl -n longhorn-system get pods`, et son webhook
+  (`kubectl -n longhorn-system get validatingwebhookconfigurations`).
+
+La vue d'ensemble dit « pas par un arrêt de cette console » quand le réglage
+vaut `0` sans marqueur : quelqu'un l'a posé. La console n'y touche pas ; le
+bouton remet `5`.
+
 ### Les VMs restent `Halted` après démarrage
 
 Le script ne redémarre automatiquement que les VMs qu'il a lui-même mises en `runStrategy: Halted` lors de l'extinction précédente. Pour les autres VMs à démarrer, basculer en `Always` manuellement ou utiliser le bouton « Redémarrer toutes les VMs » de l'onglet Namespaces de l'UI web.

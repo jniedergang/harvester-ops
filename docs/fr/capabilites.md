@@ -42,6 +42,20 @@ console.
   garde `RerunOnFailure`, le défaut de Harvester, et n'est plus relancée ;
   une VM `Manual` qui tournait est redémarrée par la sous-ressource
   `start`, rétablir sa stratégie ne suffisant pas à la lancer.
+- **Reconstruction des répliques Longhorn remise à sa valeur (2.11.1)** :
+  l'arrêt garde `concurrent-replica-rebuild-per-node-limit` avant de le
+  mettre à 0 ; le démarrage attend Longhorn dans une fenêtre bornée
+  (`--longhorn-timeout`, `longhorn.restore_timeout`, 1200 s par défaut) et
+  remet cette valeur, relue. Si Longhorn n'est toujours pas prêt, le
+  marqueur reste : la console termine d'elle-même dès que Longhorn est
+  prêt (action suivie `rebuild-restore`, interrupteur
+  `longhorn.auto_restore_rebuild: false`), ou un administrateur avec
+  **Réactiver la reconstruction des répliques** dans la vue d'ensemble, ou
+  `harvester-startup.sh --restore-only`. La vue d'ensemble et le menu des
+  hôtes disent quand la reconstruction est coupée, y compris un 0 posé par
+  quelqu'un d'autre (jamais changé d'office). Vérifié par des tests contre
+  un cluster simulé ; un vrai démarrage à froid n'a pas été rejoué pour
+  cette version.
 - **Groupes d'ordonnancement VM** — les VMs s'arrêtent/redémarrent par
   groupes configurables : séquentiel *entre* groupes, parallèle *dans* un
   groupe, avec priorité par groupe.
@@ -1260,7 +1274,8 @@ créé et supprimé ; la configuration d'un add-on modifiée puis remise.
   Longhorn en a reconstruit une neuve. Les volumes Longhorn dont le PVC a
   été supprimé sont montrés aussi, signalés comme tels.
 - **Métriques d'overview** : nodes, VMs en marche, nombre de volumes
-  Longhorn et limite de rebuild, table des nodes.
+  Longhorn et limite de rebuild, table des nodes ; un bandeau quand la
+  reconstruction des répliques est coupée (2.11.1).
 - **`/metrics` Prometheus** — compteurs/durées d'actions, gauge in-flight,
   issues des appels kubectl **ventilées par cluster**.
 - **`/healthz/ready`** — readiness probe renvoyant 503 si la config, les

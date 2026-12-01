@@ -4,6 +4,79 @@ All notable changes to this project will be documented here.
 Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This file summarises each minor release; per-patch detail lives in `git log`.
 
+## [2.11.1] - 2026-12-01 - Longhorn replica rebuild restored after a slow cold boot
+
+### Fixed
+- **Replica rebuild left disabled after a startup.** On harv1 (Harvester
+  1.9.1) on 01/12/2026, the startup gave up re-enabling Longhorn replica
+  rebuild after 6 tries in 60 s: after the cold boot, the Longhorn webhook
+  answered more than 20 minutes later. The cluster then ran with
+  `concurrent-replica-rebuild-per-node-limit` at 0 until a person set it
+  back by hand (same failure on 09/09/2026). Step 4 of the startup now waits
+  for Longhorn in a bounded window: `longhorn-manager` ready, setting
+  readable, patch accepted and read back, each check shown as a progress
+  step. Window: `--longhorn-timeout <s>`, else `longhorn.restore_timeout` in
+  `config.yaml`, else 1200 s.
+- **The value put back is the one before the shutdown**, no longer a
+  hard-coded 5. The shutdown records it in a marker of the state directory
+  (`<state>/longhorn-maintenance/<cluster>.json`, written atomically, mode
+  0600, one per cluster); the startup restores it, or 5 when it is unknown.
+  A value set meanwhile by someone is kept, and a cluster already at 0
+  before the shutdown is left at 0.
+
+### Added
+- **Pending restore completed later.** When Longhorn is still not ready at
+  the end of the window, the startup ends with a clear warning and keeps
+  the marker. The console then completes the restore by itself once
+  Longhorn is ready and no shutdown or startup runs on the cluster (console
+  actions, or the command-line lock read in `/proc/locks` without taking
+  it): tracked action `rebuild-restore`, author `console`, visible in
+  Activity. Kill-switch read at each pass: `longhorn: {auto_restore_rebuild:
+  false}`.
+- **Finding and action in the console.** The cluster overview shows a
+  banner "Longhorn replica rebuild is disabled (0) since <time>;
+  maintenance left by a shutdown", and the host menu a warning badge, both
+  with a tooltip, in the five languages. **Re-enable replica rebuild**
+  (administrators, `POST /api/clusters/<cluster>/longhorn-rebuild/restore`)
+  runs the same tracked action. A 0 set without a marker is shown too, as
+  set by someone else, and never changed automatically.
+- **Command line**: `harvester-startup.sh --cluster <name> --restore-only`
+  (no power-on, no uncordon, no VM restart, no prompt; takes the cluster
+  lock), the command the console action runs.
+
+### Changed
+- The "switch rebuilding back on" fix of the Storage view puts back the
+  recorded value too, and is refused while a `rebuild-restore` runs.
+- A `rebuild-restore` running on a cluster blocks its shutdown and startup
+  in the console, and the reverse.
+
+### Tests
+- `tests/api/test_longhorn_rebuild_restore_2111.py` runs the shutdown and
+  restore functions of `common.sh` and `harvester-startup.sh --restore-only`
+  against a simulated kubectl (late `longhorn-manager`, unreadable setting,
+  refused patches, patch accepted without effect, per-engine values, the
+  cluster lock); 28 of its tests fail on 2.11.0.
+- `tests/api/test_longhorn_rebuild_console_2111.py`: the action and its
+  parity with the command line, busy rules, the finding in `/api/status`
+  and `/api/hosts`, the guard (marker only, Longhorn ready, busy, kill
+  switch, backoff, launch outside a request), the Storage fix value.
+- `tests/e2e/test_longhorn_rebuild_2111.py`: overview banner, tooltip,
+  button, French text, greyed button while busy, host menu badge.
+- Mutations, each caught: recorded value ignored, marker cleared on
+  failure, no read-back, pending marker overwritten by a new shutdown,
+  6-try cap, operator value overwritten, guard acting on a 0 without
+  marker, guard ignoring busy, the CLI lock or the kill switch, restore
+  not counted as a sequence, a 0 without marker marked automatic.
+
+### Verified
+- Unit, API and browser tests above, and the full API and e2e suites.
+
+### Not verified
+- A real cold boot of a cluster with this release: harv1 was in use by
+  another session and no cluster was shut down for it. The waiting window
+  and the automatic completion are verified against a simulated cluster
+  only.
+
 ## [2.11.0] - 2026-11-30 - Reports: VM audits of one or several clusters
 
 ### Added

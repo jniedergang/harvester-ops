@@ -76,6 +76,26 @@ Common causes:
 - CNI plugin not ready (Calico/Multus). Check `kubectl -n kube-system get pods | grep -E 'calico|multus'`.
 - Container runtime (containerd) didn't start. Restart `rke2-agent`.
 
+### Replica rebuild stays disabled after a startup (2.11.1)
+
+The startup log says `Rebuild Longhorn NON réactivé` and step 4 ends in
+warning. Longhorn was not ready within `--longhorn-timeout` (default 1200
+s): after a cold boot its webhook can answer late. Nothing is lost, the
+marker of the shutdown stays in `<state>/longhorn-maintenance/<cluster>.json`.
+
+- Wait: the console re-enables it by itself once Longhorn is ready (action
+  `rebuild-restore` in Activity), unless `longhorn.auto_restore_rebuild` is
+  `false`.
+- Or run **Re-enable replica rebuild** in the cluster overview (admin), or
+  `harvester-startup.sh --cluster <name> --restore-only`.
+- If it keeps failing, check Longhorn itself:
+  `kubectl -n longhorn-system get pods`, and the webhook
+  (`kubectl -n longhorn-system get validatingwebhookconfigurations`).
+
+The overview says "not by a shutdown of this console" when the setting is
+`0` without a marker: someone set it. The console leaves it alone; the
+button puts back `5`.
+
 ### VMs stay in `Halted` after startup
 
 The script auto-restarts only VMs that had `runStrategy: Halted` set **by it** during the previous shutdown. If you have VMs that should also start, set them to `Always` manually or use the web UI's "Restart all VMs" button on the Namespaces tab.

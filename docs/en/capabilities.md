@@ -38,6 +38,19 @@ deployment. Available as auditable bash and mirrored in the console.
   its own system keeps `RerunOnFailure`, Harvester's default, and is no
   longer restarted; a running `Manual` VM is started again through the
   `start` subresource, restoring its strategy alone does not start it.
+- **Longhorn replica rebuild restored to its own value (2.11.1)**: the
+  shutdown records `concurrent-replica-rebuild-per-node-limit` before
+  setting it to 0; the startup waits for Longhorn in a bounded window
+  (`--longhorn-timeout`, `longhorn.restore_timeout`, 1200 s by default)
+  and puts that value back, read back. When Longhorn is still not ready,
+  the marker stays: the console completes the restore by itself once
+  Longhorn is ready (tracked action `rebuild-restore`, kill-switch
+  `longhorn.auto_restore_rebuild: false`), or an administrator does with
+  **Re-enable replica rebuild** in the overview, or
+  `harvester-startup.sh --restore-only`. The overview and the host menu
+  say when rebuild is disabled, including a 0 set by someone else (never
+  changed automatically). Verified by tests against a simulated cluster;
+  a real cold boot was not replayed for this release.
 - **VM ordering groups** — VMs stop/restart in configurable groups:
   sequential *between* groups, parallel *within* a group, with per-group
   priority.
@@ -1133,7 +1146,8 @@ changed and restored.
   replica failed on a healthy node, and Longhorn rebuilt a new one. Longhorn
   volumes whose claim was deleted are shown too, marked as such.
 - **Overview metrics**: nodes, VMs running, Longhorn volume count and
-  rebuild limit, node table.
+  rebuild limit, node table; a banner when replica rebuild is disabled
+  (2.11.1).
 - **Prometheus `/metrics`** — action counters/durations, in-flight gauge,
   kubectl call outcomes **broken down by cluster**.
 - **`/healthz/ready`** — readiness probe returning 503 when config,

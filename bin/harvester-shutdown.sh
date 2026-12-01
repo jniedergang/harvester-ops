@@ -417,9 +417,10 @@ step_longhorn_maintenance() {
         return 0
     fi
 
-    run kubectl --kubeconfig="$KUBECONFIG_PATH" -n longhorn-system patch settings.longhorn.io \
-        concurrent-replica-rebuild-per-node-limit \
-        --type=merge -p '{"value":"0"}' || log_warn "patch concurrent-rebuild échoué"
+    # 2.11.1 : la valeur d'avant est gardée dans un marqueur (répertoire
+    # d'état, un fichier par cluster) : le démarrage remet CETTE valeur, et
+    # la console termine le rétablissement si le démarrage n'y arrive pas.
+    lh_rebuild_enter_maintenance || true
 
     if [[ "$DRY_RUN" == "1" ]]; then
         emit_event "longhorn-maint" "done" "Dry-run, detach wait skipped"
