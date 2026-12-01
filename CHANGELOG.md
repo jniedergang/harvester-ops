@@ -4,7 +4,7 @@ All notable changes to this project will be documented here.
 Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This file summarises each minor release; per-patch detail lives in `git log`.
 
-## [2.11.1] - 2026-12-01 - Longhorn replica rebuild restored after a slow cold boot
+## [2.11.1] - 2026-12-01 - Longhorn replica rebuild restored after a slow cold boot, harvester-reports 0.3.0
 
 ### Fixed
 - **Replica rebuild left disabled after a startup.** On harv1 (Harvester
@@ -45,6 +45,20 @@ This file summarises each minor release; per-patch detail lives in `git log`.
   lock), the command the console action runs.
 
 ### Changed
+- **harvester-reports 0.3.0** embedded instead of 0.2.0 (wheel of the
+  GitHub release v0.3.0, sha256 `1a65ecce...a975`, pinned in
+  `scripts/embedded-providers.env`, `web/requirements-embedded.txt` and
+  `bin/lib/audit_reports.py`). Same API and report schema (version 1).
+  Nine new rules, 27 in all: `WIN-VBS-NESTED`, `DC-RESTORE-ROLLBACK`,
+  `WIN-SHUTDOWN-GRACE`, `MIGRATION-SINGLE-STREAM`, `MIGRATION-NETWORK`,
+  `WIN-RESERVED-MEMORY`, `PANIC-DEVICE`, `DISK-CACHE-POLICY`,
+  `INVTSC-WINDOWS`. The pre-launch check knows which kinds they read (read
+  in the 0.3.0 source): a refused VM list makes all of them not evaluable;
+  a refused VMI list adds `WIN-VBS-NESTED` (Windows version) and
+  `WIN-SHUTDOWN-GRACE` (value in effect); a refused KubeVirt list adds
+  `WIN-VBS-NESTED` (default CPU model); a refused Setting list adds
+  `WIN-RESERVED-MEMORY` and `MIGRATION-NETWORK`. Reports stored by 2.11.0
+  still open and download as before.
 - The "switch rebuilding back on" fix of the Storage view puts back the
   recorded value too, and is refused while a `rebuild-restore` runs.
 - A `rebuild-restore` running on a cluster blocks its shutdown and startup
@@ -68,14 +82,29 @@ This file summarises each minor release; per-patch detail lives in `git log`.
   marker, guard ignoring busy, the CLI lock or the kill switch, restore
   not counted as a sequence, a 0 without marker marked automatic.
 
+- harvester-reports: kind-to-rules cases for the VMI, KubeVirt and Setting
+  kinds; with the real 0.3.0 wheel, every rule of its catalogue has its
+  kinds (27), and a real 0.2.0 report (`tests/fixtures/reports/
+  v020.to_dict.json`, produced by the published 0.2.0 wheel) is read,
+  combined and rendered. Mutations caught: VBS not tied to VMI,
+  `MIGRATION-NETWORK` dropped, a new VM rule missing (the last one only by
+  the real-wheel test).
+
 ### Verified
 - Unit, API and browser tests above, and the full API and e2e suites.
+- harvester-reports 0.3.0: the release asset downloaded by hand has the
+  pinned sha256; `pytest tests/api/test_reports_vendor_2110.py --live -k
+  published` passes; the real-wheel contract tests pass with the wheel in
+  `web/vendor` (`make vendor-reports`).
 
 ### Not verified
 - A real cold boot of a cluster with this release: harv1 was in use by
   another session and no cluster was shut down for it. The waiting window
   and the automatic completion are verified against a simulated cluster
   only.
+- harvester-reports 0.3.0 against a live cluster: no cluster was audited
+  for this release; the new rules were read in the source, not seen on
+  real VMs.
 
 ## [2.11.0] - 2026-11-30 - Reports: VM audits of one or several clusters
 

@@ -4,16 +4,26 @@ Depuis la 2.11.0, la console a une section de premier niveau **Rapports**,
 entre Migrations et Ressources partagées. Elle lance un audit en lecture
 seule des VMs d'un ou de plusieurs clusters avec l'outil public
 [harvester-reports](https://github.com/jniedergang/harvester-reports)
-0.2.0, et garde le résultat en un seul rapport combiné : une partie par
+(0.3.0 depuis la 2.11.1, 0.2.0 en 2.11.0), et garde le résultat en un seul rapport combiné : une partie par
 cluster, des compteurs par cluster et au total, et les clusters qui n'ont pas
 pu être lus en entier montrés comme tels, jamais comptés comme conformes.
 
-L'audit vérifie 18 règles : matériel émulé (carte réseau, bus de disque),
+L'audit vérifie 27 règles : matériel émulé (carte réseau, bus de disque),
 réglages Windows (enlightenments Hyper-V, horloges), contrôleurs de domaine
 (dimensionnement, anti-affinité), agent invité, pilotes, placement des
 grosses VMs, réseau (file unique, interface d'un attachement réseau), débit
 de migration, surcharge des nœuds, et trois règles mesurées par Prometheus.
-Rien n'est écrit sur les clusters.
+Depuis la 2.11.1 (harvester-reports 0.3.0), neuf de plus : `WIN-VBS-NESTED`
+(Windows 11 / Server 2025 qui peut faire tourner VBS en imbriqué),
+`DC-RESTORE-ROLLBACK` (contrôleur de domaine restauré depuis un instantané
+ou une sauvegarde de VM), `WIN-SHUTDOWN-GRACE` (délai d'arrêt de Windows),
+`WIN-RESERVED-MEMORY` (VM Windows de plus de 8 Gio avec peu de mémoire
+réservée), `MIGRATION-SINGLE-STREAM` (grosse VM migrée sur un seul flux),
+`MIGRATION-NETWORK` (pas de réseau de migration dédié), `PANIC-DEVICE`
+(périphérique de panique Hyper-V), `DISK-CACHE-POLICY` (cache ou politique
+d'erreur de disque risqués) et `INVTSC-WINDOWS` (TSC invariant sous
+Windows). Les rapports rangés par la 2.11.0 s'ouvrent et se téléchargent
+comme avant. Rien n'est écrit sur les clusters.
 
 ## Lancer un audit
 
@@ -146,7 +156,7 @@ pas comme une erreur.
 
 ## Limites connues
 
-harvester-reports 0.2.0 lance `kubectl` avec `PATH` et un `HOME` temporaire
+harvester-reports lance `kubectl` avec `PATH` et un `HOME` temporaire
 seulement. Un kubeconfig qui passe par un greffon d'authentification (exec
 credential plugin) demandant d'autres variables d'environnement (profil de
 nuage, chemin d'un cache de jetons...) ne peut pas être audité, et

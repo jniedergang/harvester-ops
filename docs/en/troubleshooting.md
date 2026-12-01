@@ -1049,7 +1049,7 @@ the whole action.
 
 ### A cluster behind a proxy or with an exec credential plugin is not read
 
-harvester-reports 0.2.0 runs `kubectl` with `PATH` and a temporary `HOME`
+harvester-reports runs `kubectl` with `PATH` and a temporary `HOME`
 only: `HTTPS_PROXY`, `NO_PROXY` and the variables an exec credential plugin
 needs are not passed, so that cluster ends with a read error. Use a
 kubeconfig with a token or a client certificate, reached without a proxy,

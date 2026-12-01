@@ -5428,12 +5428,12 @@ Détails, limites et ce qui n'a pas été vérifié :
 ## 13. Rapports : audits des VMs (console + CLI, 2.11.0)
 
 Un audit en lecture seule des VMs d'un ou de plusieurs clusters par
-harvester-reports 0.2.0 (roue embarquée et épinglée), gardé en un seul
-rapport combiné : une partie et des compteurs par cluster, des totaux, et ce
-qui n'a pas pu être lu montré par cluster. 18 règles (matériel émulé,
-réglages Windows, contrôleurs de domaine, agent invité, pilotes, placement,
-réseau, migration, surcharge des nœuds ; les trois règles Prometheus ne sont
-pas évaluables en 2.11.0).
+harvester-reports (roue embarquée et épinglée : 0.3.0 depuis la 2.11.1),
+gardé en un seul rapport combiné : une partie et des compteurs par cluster,
+des totaux, et ce qui n'a pas pu être lu montré par cluster. 27 règles
+depuis la 2.11.1, 18 en 2.11.0 (matériel émulé, réglages Windows,
+contrôleurs de domaine, agent invité, pilotes, placement, réseau, migration,
+surcharge des nœuds ; les trois règles Prometheus ne sont pas évaluables).
 
 | Fonction | Console | CLI |
 |---|---|---|

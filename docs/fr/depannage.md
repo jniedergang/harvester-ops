@@ -1097,7 +1097,7 @@ arrête toute l'action.
 
 ### Un cluster derrière un proxy ou avec un greffon d'authentification n'est pas lu
 
-harvester-reports 0.2.0 lance `kubectl` avec `PATH` et un `HOME` temporaire
+harvester-reports lance `kubectl` avec `PATH` et un `HOME` temporaire
 seulement : `HTTPS_PROXY`, `NO_PROXY` et les variables dont un greffon
 d'authentification (exec credential plugin) a besoin ne sont pas transmis,
 ce cluster finit donc en erreur de lecture. Pour ce cluster, prendre un
