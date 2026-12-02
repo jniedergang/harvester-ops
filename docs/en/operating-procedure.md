@@ -93,12 +93,13 @@ rebuild is disabled. A value of `0` set by someone else (no marker) is
 shown too, but never changed by the console on its own. The marker follows
 its cluster: removed when the cluster is deleted, moved when it is renamed.
 
-When the shutdown or the startup is run as root on the host, the marker,
-the cluster lock and the log are never opened by their path: a link, FIFO
-or hard link found in their place is replaced, never followed (2.11.1). A
-log written by root is a new file owned by root, readable by the
-`harvester-ops` group (0640); a lock created by root belongs to the
-console account, so the console can still take it.
+When the shutdown or the startup is run as root on the host, it re-runs
+under the `harvester-ops` account first (see below): the marker, the
+cluster lock and the log are created by that account, as when the console
+runs the sequence. They are never opened by their path either: a link,
+FIFO or hard link found in their place is replaced, never followed
+(2.11.1), a defence in depth should a script ever run as root without the
+re-run.
 
 ```yaml
 longhorn:
@@ -121,9 +122,16 @@ longhorn:
 > written by that account, and a kubeconfig or an SSH setting can ask for a
 > command to run. They use only what the console can read (`config.yaml`,
 > the console's kubeconfigs and keys); a file readable by root only must be
-> given to the `harvester-ops` group. Exit code 77: the `harvester-ops`
-> account does not exist on this host. Prompts read the standard input when
-> it is a terminal; Ctrl-C reaches the tool.
+> given to the `harvester-ops` group. Root's SSH agent, default SSH keys,
+> `TMPDIR` and environment overrides (`DRY_RUN`, `VERBOSE`, `KUBECONFIG`)
+> are not passed on: use the options (`DRY_RUN` set without `--dry-run`
+> stops the script, exit code 2). Relative paths given to file options
+> (`--config`, `--spec`, ...) are made absolute before the re-run. Exit code
+> 77: the `harvester-ops` account does not exist on this host, or the drop
+> could not be completed. Prompts read the standard input when it is a
+> terminal; without a question to ask (`--yes`, no `--interactive`) the
+> script reads `/dev/null`. Ctrl-C reaches the tool; Ctrl-Z is ignored.
+> Set `Defaults use_pty` in the sudoers (see the installation guide).
 
 ### Recommended: interactive mode
 

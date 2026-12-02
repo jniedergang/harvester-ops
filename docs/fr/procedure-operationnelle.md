@@ -98,12 +98,13 @@ la reconstruction est désactivée. Une valeur `0` posée par quelqu'un d'autre
 (sans marqueur) est aussi dite, mais jamais changée par la console d'elle-même.
 Le marqueur suit son cluster : effacé avec lui, déplacé quand il est renommé.
 
-Quand l'arrêt ou le démarrage est lancé par root sur l'hôte, le marqueur,
-le verrou du cluster et le journal ne sont jamais ouverts par leur chemin :
-un lien, un tube ou un lien physique trouvé à leur place est remplacé,
-jamais suivi (2.11.1). Un journal écrit par root est un fichier neuf à
-root, lisible par le groupe `harvester-ops` (0640) ; un verrou créé par root
-appartient au compte de la console, qui peut toujours le prendre.
+Quand l'arrêt ou le démarrage est lancé par root sur l'hôte, il se relance
+d'abord sous le compte `harvester-ops` (voir plus bas) : le marqueur, le
+verrou du cluster et le journal sont créés par ce compte, comme quand la
+console lance la séquence. Ils ne sont pas non plus ouverts par leur
+chemin : un lien, un tube ou un lien physique trouvé à leur place est
+remplacé, jamais suivi (2.11.1), une défense en profondeur si un script
+tournait un jour en root sans la relance.
 
 ```yaml
 longhorn:
@@ -127,9 +128,17 @@ longhorn:
 > SSH peut demander l'exécution d'une commande. Ils n'utilisent que ce que
 > la console peut lire (`config.yaml`, les kubeconfigs et clés de la
 > console) ; un fichier lisible par root seul doit être donné au groupe
-> `harvester-ops`. Code de sortie 77 : le compte `harvester-ops` n'existe
-> pas sur cet hôte. Les questions lisent l'entrée standard quand c'est un
-> terminal ; Ctrl-C atteint l'outil.
+> `harvester-ops`. L'agent SSH de root, ses clés SSH par défaut, son
+> `TMPDIR` et les variables d'environnement (`DRY_RUN`, `VERBOSE`,
+> `KUBECONFIG`) ne sont pas transmis : passer par les options (`DRY_RUN`
+> posé sans `--dry-run` arrête le script, code 2). Les chemins
+> relatifs donnés aux options de fichier (`--config`, `--spec`...) sont
+> rendus absolus avant la relance. Code de sortie 77 : le compte
+> `harvester-ops` n'existe pas sur cet hôte, ou le changement de compte n'a
+> pas pu aller au bout. Les questions lisent l'entrée standard quand c'est
+> un terminal ; sans question à poser (`--yes`, pas de `--interactive`), le
+> script lit `/dev/null`. Ctrl-C atteint l'outil ; Ctrl-Z est ignoré. Poser
+> `Defaults use_pty` dans le sudoers (voir le guide d'installation).
 
 ### Recommandé : mode interactif
 

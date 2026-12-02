@@ -467,21 +467,51 @@ installer needs is removed and the directory created again. The update to
 at once, install 2.8.3 with `sudo ./install.sh --upgrade`. Rolling back to
 an older release reinstalls its agent and installer, without this fix.
 
-**Security fix (2.11.1).** `harvester-shutdown.sh` and
-`harvester-startup.sh` run with `sudo` on the host write their log and the
-cluster lock in `/var/log/harvester-ops`, and the Longhorn marker in
-`/var/lib/harvester-ops/longhorn-maintenance/`. Since 2.11.1 they open
-these files by descriptor, without following links, like the agent. A log
-written by root stays owned by root and is readable by the `harvester-ops`
-group (0640), so the Activity tab still lists it; a lock created by root is
-given to the console account. Run as root, these scripts and every tool that
-reads cluster or host declarations also re-run under the `harvester-ops`
-account before reading them (a console-written kubeconfig can ask
-`kubectl` to run a command), in a new session with a minimal environment,
-and the SSH port, user and key are checked and passed as separate
-arguments. They can then use only what the console can read: give a
-root-only kubeconfig or key to the `harvester-ops` group. Rolling back below
-2.11.1 reinstalls the scripts without these fixes.
+**Security fix (2.11.1).** Run as root (with `sudo`),
+`harvester-shutdown.sh`, `harvester-startup.sh`, `harvester-status.sh` and
+every tool that reads cluster or host declarations re-run under the
+`harvester-ops` account before reading them: a console-written kubeconfig
+can ask `kubectl` to run a command. The re-run keeps no capability (checked
+after the drop), gets its own session without the root terminal as
+controlling terminal, a minimal environment and no descriptor beyond the
+standard ones. Signals stay blocked until the root parent can relay them;
+Ctrl-Z is ignored. The SSH port, user and key are checked and passed as
+separate arguments. `python3` 3.6 (SLES 15, RHEL 8) is enough for the
+re-run of the scripts. What changes when you run a tool as root:
+
+- it uses only what the console can read: give a root-only kubeconfig or
+  key to the `harvester-ops` group;
+- it no longer uses root's SSH agent, root's default SSH keys, its
+  `TMPDIR`, or environment overrides such as `DRY_RUN`, `VERBOSE` or
+  `KUBECONFIG`: pass the option instead (`--dry-run`, `--verbose`,
+  `--kubeconfig`). `HARVESTER_OPS_*` settings, language, terminal and
+  proxies are kept. A script started with `DRY_RUN` set and without
+  `--dry-run` stops with exit code 2 rather than run for real;
+- relative paths given to file options (`--config`, `--spec`,
+  `--spec-file`, `--kubeconfig`, ...) are made absolute against the current
+  directory before the re-run. The tool then runs in that directory, or in
+  `/` when `harvester-ops` cannot enter it: other relative paths need that
+  access, or give them as absolute paths;
+- the log, the cluster lock and the Longhorn marker are created by
+  `harvester-ops`, as when the console runs the tool. They are still opened
+  by descriptor without following links: a defence in depth should a script
+  ever run as root without the re-run;
+- when the script asks nothing (`--yes`, no `--interactive`, or a standard
+  input that is not a terminal), its standard input is `/dev/null`. The
+  Python tools keep theirs (`-` and the `--*-stdin` options read data from
+  it). The output stays the root terminal: set `Defaults use_pty` in the
+  sudoers so that a process left behind cannot use it once the command has
+  ended;
+- the kernel session keyring stays the one of the root session; the tools
+  keep nothing there.
+
+`install.sh` (install and `--upgrade`) adds `harvester-ops` to
+`/etc/cron.deny` and `/etc/at.deny` when these files exist (it never
+creates them: on some systems that would open cron or at to every other
+account), warns when an allow file lists it, and disables lingering for
+it, so that nothing started as that account outlives the tool. Exit code
+77: the account is missing or the drop could not be completed. Rolling back
+below 2.11.1 reinstalls the scripts without these fixes.
 
 ## Secret store agent and OpenBao (2.9.0)
 

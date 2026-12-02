@@ -27,8 +27,16 @@ This file summarises each minor release; per-patch detail lives in `git log`.
     must fail), gets a minimal environment (fixed `PATH`, the account's
     `HOME`, language, terminal, proxies and `HARVESTER_OPS_*` settings
     only) and its own session, without the root terminal as controlling
-    terminal. The root parent only waits, relays Ctrl-C and returns the exit
-    code. The tool is refused (exit 77) when the account does not exist.
+    terminal. The child keeps no capability (`CapEff`, `CapPrm` and
+    `CapAmb` read back after the drop, refused otherwise) and no descriptor
+    beyond 0, 1 and 2, up to the real descriptor limit. Signals are blocked
+    from the fork until the root parent has set its relays (the child puts
+    them back to default just before it runs the tool); Ctrl-Z is ignored,
+    since the child cannot be stopped with its parent. The root parent only
+    waits, relays Ctrl-C and returns the exit code; it runs with `python3
+    -I` and works with Python 3.6 (`python3` of SLES 15 and RHEL 8). The
+    tool is refused (exit 77) when the account does not exist or the drop
+    cannot be completed.
     Tools covered: the three scripts above and `harvester-{kvm,resources,
     capi,replication,folders,registry,containers,audit,artefacts,
     vm-transfer,forklift,network,baremetal,plans,bookings,gpus}`.
@@ -43,10 +51,30 @@ This file summarises each minor release; per-patch detail lives in `git log`.
     only what the console can read: `config.yaml` and the files of the
     console, as before for the console itself; a kubeconfig or SSH key
     readable by root only is no longer usable, give it to the
-    `harvester-ops` group or declare it in the console. Prompts still work:
-    without a controlling terminal, the tool reads its standard input when
-    it is a terminal. The log header says `user=harvester-ops (run as root
-    by <sudo user>)`.
+    `harvester-ops` group or declare it in the console. Root's SSH agent,
+    default SSH keys and `TMPDIR` are no longer used, nor environment
+    overrides such as `DRY_RUN`, `VERBOSE` or `KUBECONFIG`: use the options
+    (`HARVESTER_OPS_*` settings are kept); a script started with `DRY_RUN`
+    set and without `--dry-run` stops with exit code 2, so a dry run asked
+    that way never becomes a real shutdown. Relative paths given to file
+    options (`--config`, `--spec`, `--spec-file`, `--kubeconfig`, ...) are
+    made absolute against the current directory before the re-run; the tool
+    runs in that directory, or in `/` when the account cannot enter it.
+    Prompts still work: without a controlling terminal, the script reads its
+    standard input when it is a terminal and a question can be asked;
+    otherwise (`--yes`, no `--interactive`, input not a terminal) it reads
+    `/dev/null`. The Python tools keep their standard input, which carries
+    data (`-`, `--*-stdin`). The output stays the root terminal: set
+    `Defaults use_pty` in the sudoers so that a process left behind cannot
+    use it after the command. The kernel session keyring stays the root
+    session's (nothing is kept there). The log header says
+    `user=harvester-ops (run as root by <sudo user>)`;
+  - **`install.sh` closes cron, at and lingering for `harvester-ops`**
+    (install and `--upgrade`): the account is added to `/etc/cron.deny`
+    and `/etc/at.deny` when these files exist (never created: on some
+    systems that would open cron or at to every other account), an allow
+    file that lists it is reported, and lingering is disabled. Nothing
+    started as that account outlives the tool.
 - **`harvester-shutdown.sh` and `harvester-startup.sh` run as root on the
   console host could write, truncate or create a host file chosen by the
   console account** (found during an internal review). Run with `sudo` on
@@ -60,19 +88,23 @@ This file summarises each minor release; per-patch detail lives in `git log`.
   console account to root on the host. Affected: 1.44.1 (the directory
   given to the console account) to 2.11.0 for the logs, 1.44.10 to 2.11.0
   for the lock. Shutdowns and startups run by the console itself were not
-  affected (they run as the console account). Fixed:
+  affected (they run as the console account). Fixed: since the re-run
+  above, the scripts no longer write these files as root at all; the log,
+  the lock and the marker are created by `harvester-ops`, as for the
+  console. The layer below stays as a defence in depth, should a script
+  ever run as root without the re-run:
   - **the cluster lock and the logs are opened through
     `bin/lib/safe_fs.py`** by a small helper (`bin/lib/cli_files.py`): the
     directory is held by a descriptor and the file opened without following
     a link. The shell then reopens the file through `/proc/<pid>/fd/<n>`,
     which names the open file, never a name of the directory. A log is a new
     file (never a name already taken, links included), written through its
-    descriptor until the end; created by root, it stays root's and is
-    readable by the group of the directory (0640), so the Activity tab still
-    lists it. A link, FIFO, hard link or directory found in place of the
-    lock is removed or set aside, never followed, and a new lock file is
-    created; created by root, it is given to the owner of the directory so
-    the console can still take it. The holder's note is written and read
+    descriptor until the end, readable by the group of the directory
+    (0640), so the Activity tab lists it. A link, FIFO, hard link or
+    directory found in place of the lock is removed or set aside, never
+    followed, and a new lock file is created; a lock or log that root would
+    create is given to the owner (lock) or the group (log) of the directory,
+    so the console can still use it. The holder's note is written and read
     through the descriptor, size-capped and cleaned of control characters;
   - **the Longhorn marker** added in this release
     (`<state>/longhorn-maintenance/<cluster>.json`, see below) is written,
@@ -186,6 +218,23 @@ This file summarises each minor release; per-patch detail lives in `git log`.
   Twenty mutations played: nineteen caught; the twentieth (an error of the
   drop calls swallowed) is equivalent, the identity check right after
   refuses the half-dropped child.
+- `tests/api/test_root_drop_hardening_2111.py`: the exit code with
+  `os.waitstatus_to_exitcode` removed (Python 3.6), normal and killed
+  children; nothing newer than 3.6 in `root_drop.py`; signals blocked from
+  the fork to the relays, Ctrl-Z ignored, unblocked when the fork fails;
+  the descriptor limit (hard limit above 65536, unbounded limit); the
+  capabilities read back (left, raisable or ambient: refused; unreadable:
+  refused); when the scripts give `/dev/null` as input, played on a
+  pseudo-terminal; relative file options made absolute (CLI and the 16
+  Python tools, each checked against its own options); `DRY_RUN` from the
+  environment refused without `--dry-run`; every tool of
+  `bin/` drops or is exempt with its reason; the `install.sh` cron, at
+  and lingering step on temporary files. A true root in a Python 3.6
+  container (release check, `HOPS_PY36_PODMAN`): the code of the child,
+  no capability, default signals, `/dev/null` input, no inherited
+  descriptor even above 65536, absolute `--config`. 100 of its tests fail on
+  the previous state; 34 mutations played, 33 caught, the last one (a final
+  `return 0` of the install step) is equivalent.
 - `tests/api/test_root_cli_no_follow_2111.py`: a link planted in place of
   the marker directory, of the marker, of its temporary file (also swapped
   for a link right after it is written) and under every temporary name; a
@@ -249,6 +298,10 @@ This file summarises each minor release; per-patch detail lives in `git log`.
   directories: the planted links, FIFOs and hard links, and what root would
   hand over (recorded, not done); the `exec` plugin of a console kubeconfig
   run by the real `kubectl` before the fix, never after.
+- The re-run as a true root with Python 3.6 in a container: ids, no
+  capability, signals, descriptors, standard input, paths and exit codes
+  (the previous state exited 1 after a successful child, and kept a
+  descriptor above 65536 and SIGPIPE ignored in the child).
 - harvester-reports 0.3.0: the release asset downloaded by hand has the
   pinned sha256; `pytest tests/api/test_reports_vendor_2110.py --live -k
   published` passes; the real-wheel contract tests pass with the wheel in
@@ -261,9 +314,10 @@ This file summarises each minor release; per-patch detail lives in `git log`.
   unprivileged only (stubbed ids, fake `id`, recorded calls). To check on
   the client VM during the release.
 - The shutdown and startup run as root on a real host after this fix:
-  ownership and modes of what root creates (lock given to the console
-  account, logs `root:harvester-ops` 0640) and the console reading them
-  from its container are verified with recorded calls only.
+  the log, lock and marker created by `harvester-ops` through the re-run,
+  and the console reading them from its container, are verified with
+  recorded calls only. `install.sh` closing cron, at and lingering is
+  verified on temporary files only.
 - A real cold boot of a cluster with this release: harv1 was in use by
   another session and no cluster was shut down for it. The waiting window,
   the restart check (container start times against the marker, which
