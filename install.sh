@@ -197,6 +197,36 @@ setup_service_account() {
     fi
 }
 
+# 2.11.1 : root relance les outils sous ce compte (bin/lib/root_drop.py). Un
+# processus qui lui survivrait (tâche cron ou at, services utilisateur
+# maintenus par linger) n'a pas de raison d'être : on les ferme là où ces
+# mécanismes existent. Un fichier deny n'est complété que s'il existe déjà :
+# le créer ouvrirait cron ou at à tous les autres comptes sur les systèmes
+# où, sans fichier, seul root y a droit.
+harden_service_account() {
+    local f etc="${HOPS_HARDEN_ETC:-/etc}" linger="${HOPS_HARDEN_LINGER:-/var/lib/systemd/linger}"
+    for f in "$etc/cron.deny" "$etc/at.deny"; do
+        if [[ -f "$f" ]] && ! grep -qx 'harvester-ops' "$f"; then
+            [[ -s "$f" && -n "$(tail -c1 "$f")" ]] && printf '\n' >> "$f"
+            printf 'harvester-ops\n' >> "$f"
+            ok "harvester-ops added to $f"
+        fi
+    done
+    for f in "$etc/cron.allow" "$etc/at.allow"; do
+        if [[ -f "$f" ]] && grep -qx 'harvester-ops' "$f"; then
+            warn "$f lists harvester-ops: remove it, the console account needs no scheduled jobs"
+        fi
+    done
+    if command -v loginctl >/dev/null 2>&1 && [[ -e "$linger/harvester-ops" ]]; then
+        if loginctl disable-linger harvester-ops; then
+            ok "Lingering disabled for harvester-ops"
+        else
+            warn "Could not disable lingering for harvester-ops (loginctl disable-linger harvester-ops)"
+        fi
+    fi
+    return 0
+}
+
 prepare_config() {
     info "Preparing config directories under $CONF_DIR/"
     install -d -m 0750 "$CONF_DIR"
@@ -643,6 +673,7 @@ upgrade() {
     info "Upgrading harvester-ops to $(cat "$SCRIPT_DIR/VERSION")"
     install_scripts
     setup_service_account
+    harden_service_account
     install_bundles
     install_web_ui
     if [[ -f "$SYSTEMD_DIR/harvester-ops.service" ]]; then
@@ -795,6 +826,7 @@ EOF
 
     install_scripts
     setup_service_account
+    harden_service_account
     install_bundles
     prepare_config
 

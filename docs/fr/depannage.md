@@ -41,6 +41,18 @@ Supprimer le pod fautif (ou son workload parent) avant de continuer.
 
 L'OS du node est déjà éteint ou injoignable. Le script log un warning mais continue — vérification manuelle recommandée.
 
+### `sudo harvester-...` sort en 77 ou ne lit pas un fichier (2.11.1)
+
+Lancés par root, les outils se relancent en `harvester-ops` avant de lire
+une déclaration. Sortie 77 : ce compte n'existe pas sur cet hôte (les
+lancer là où la console est installée). « Permission denied » sur un
+kubeconfig ou une clé SSH : le fichier n'est lisible que par root ; le
+donner au groupe `harvester-ops` (`chgrp harvester-ops <fichier>; chmod
+0640 <fichier>`) ou déclarer le cluster dans la console. « invalid SSH
+port/user/key » au chargement d'un cluster : corriger les réglages SSH de
+sa déclaration (port de 1 à 65535, utilisateur sans espace, chemin de clé
+qui ne commence pas par `-`).
+
 ## Pendant le démarrage
 
 ### L'API ne remonte pas
@@ -75,6 +87,33 @@ Causes courantes :
 
 - Plugin CNI pas prêt (Calico/Multus). Vérifier `kubectl -n kube-system get pods | grep -E 'calico|multus'`.
 - Container runtime (containerd) n'a pas démarré. Relancer `rke2-agent`.
+
+### La reconstruction des répliques reste désactivée après un démarrage (2.11.1)
+
+Le journal du démarrage dit `Rebuild Longhorn NON réactivé` et l'étape 4
+finit en avertissement. Longhorn n'était pas prêt dans `--longhorn-timeout`
+(1200 s par défaut) : après un démarrage à froid, son webhook peut répondre
+tard. Rien n'est perdu, le marqueur de l'arrêt reste dans
+`<état>/longhorn-maintenance/<cluster>.json`.
+
+- Attendre : la console la réactive d'elle-même dès que Longhorn est prêt
+  sur le cluster redémarré (action `rebuild-restore` dans Activité), sauf
+  si `longhorn.auto_restore_rebuild` vaut `false`. Elle n'agit pas tant que
+  le marqueur est plus récent que le démarrage de chaque `longhorn-manager`
+  prêt (par exemple un arrêt qui n'a pas éteint les nœuds, ou l'horloge de
+  l'hôte en avance sur les nœuds) : utiliser alors le bouton. Une action
+  dont l'étape `lock` dit « sautée » a trouvé un arrêt ou un démarrage lancé
+  depuis l'hôte ; la console réessaie dix minutes plus tard.
+- Ou lancer **Réactiver la reconstruction des répliques** dans la vue
+  d'ensemble du cluster (admin), ou
+  `harvester-startup.sh --cluster <nom> --restore-only`.
+- Si l'échec se répète, vérifier Longhorn lui-même :
+  `kubectl -n longhorn-system get pods`, et son webhook
+  (`kubectl -n longhorn-system get validatingwebhookconfigurations`).
+
+La vue d'ensemble dit « pas par un arrêt de cette console » quand le réglage
+vaut `0` sans marqueur : quelqu'un l'a posé. La console n'y touche pas ; le
+bouton remet `5`, un démarrage aussi.
 
 ### Les VMs restent `Halted` après démarrage
 
@@ -1075,7 +1114,7 @@ arrête toute l'action.
 
 ### Un cluster derrière un proxy ou avec un greffon d'authentification n'est pas lu
 
-harvester-reports 0.2.0 lance `kubectl` avec `PATH` et un `HOME` temporaire
+harvester-reports lance `kubectl` avec `PATH` et un `HOME` temporaire
 seulement : `HTTPS_PROXY`, `NO_PROXY` et les variables dont un greffon
 d'authentification (exec credential plugin) a besoin ne sont pas transmis,
 ce cluster finit donc en erreur de lecture. Pour ce cluster, prendre un

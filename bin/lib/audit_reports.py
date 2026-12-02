@@ -2,8 +2,9 @@
 
 Rien d'autre dans la console n'importe `harvester_reports`. Deux modes :
 
-- `api` : la bibliothèque 0.2.0 (audit, merge, render_*, AuditResult) est
-  importable (roue embarquée dans l'image) ;
+- `api` : la bibliothèque (API 0.2.0 : audit, merge, render_*, AuditResult,
+  inchangée en 0.3.0, la version épinglée depuis la 2.11.1) est importable
+  (roue embarquée dans l'image) ;
 - `cli` : repli 0.1.0 (point 357) : `harvester-reports.pyz`, lancé avec un
   environnement minimal, son `report.json` converti dans la forme de
   `to_dict` ; HTML gardé par cluster, CSV fusionnés par la console. Ce
@@ -56,8 +57,8 @@ MESSAGE_MAX = 300
 PYZ_ENV = "HARVESTER_REPORTS_PYZ"
 # Épingle de la roue, recopiée de scripts/embedded-providers.env (absent de
 # l'image) ; tests/api/test_audit_reports_2110.py vérifie l'égalité.
-HARVESTER_REPORTS_VERSION = "0.2.0"
-HARVESTER_REPORTS_SHA256 = "a6e979b17749d2f6f6272b657befeef7362f3dea6eabe9a3ec8bc1362de1017d"
+HARVESTER_REPORTS_VERSION = "0.3.0"
+HARVESTER_REPORTS_SHA256 = "1a65ecce78cab383887b8da8a1e5862d2c3e4bcf7631a9546190295545f8a975"
 # HARVESTER_REPORTS_WHEEL reste la source vérifiée du paquet (package.sh) ;
 # à l'exécution, des noms à part.
 WHEEL_ENV = "HARVESTER_OPS_REPORTS_WHEEL"
@@ -530,9 +531,20 @@ def summary(result_dict):
 
 # Sortes lues par la bibliothèque (harvester-reports sources/live.py,
 # RESOURCES) et règles qui en dépendent (rules/vm_rules.py,
-# rules/fleet_rules.py), relevé du 30/11/2026 sur la 0.2.0 en préparation ;
-# à revérifier sur la roue publiée (tâche 1). Une liste refusée rend ces
-# règles non évaluables, jamais conformes.
+# rules/fleet_rules.py, model.py), relevé du 01/12/2026 sur la roue publiée
+# 0.3.0 (27 règles). Une liste refusée rend ces règles non évaluables,
+# jamais conformes. Une règle Windows ne dépend des instances (VMI) que si
+# elle en tire autre chose que la famille d'OS (le libellé
+# harvesterhci.io/os suffit à la trouver) :
+# - WIN-VBS-NESTED : version de Windows (guestOSInfo de la VMI, sinon
+#   « na »), modèle de CPU par défaut (KubeVirt, sinon « na ») ;
+# - WIN-SHUTDOWN-GRACE : délai en vigueur d'une VM en marche (spec de la
+#   VMI) ; le réglage de Harvester n'est cité que pour information ;
+# - WIN-RESERVED-MEMORY : réglage additional-guest-memory-overhead-ratio
+#   (Setting lu, sinon « na ») ;
+# - MIGRATION-NETWORK : réglage vm-migration-network (Setting) ;
+# - DC-RESTORE-ROLLBACK, MIGRATION-SINGLE-STREAM, PANIC-DEVICE,
+#   DISK-CACHE-POLICY, INVTSC-WINDOWS : la VM seule.
 KINDS = {"VirtualMachine": "virtualmachines.kubevirt.io",
          "VirtualMachineInstance": "virtualmachineinstances.kubevirt.io",
          "KubeVirt": "kubevirts.kubevirt.io",
@@ -541,13 +553,17 @@ KINDS = {"VirtualMachine": "virtualmachines.kubevirt.io",
          "Setting": "settings.harvesterhci.io"}
 VM_RULES = ("HW-EMULATED-NIC", "HW-EMULATED-DISK", "WIN-HYPERV", "WIN-TIMERS", "NET-SINGLE-QUEUE",
             "CPU-LIMIT-EQ-VCPU", "DC-SIZING", "AGENT-MISSING", "LARGE-VM-PLACEMENT", "DC-ANTIAFFINITY",
-            "DRIVER-MIX", "DRIVER-OUTDATED", "NODE-OVERCOMMIT")
+            "DRIVER-MIX", "DRIVER-OUTDATED", "NODE-OVERCOMMIT",
+            # 0.3.0
+            "MIGRATION-SINGLE-STREAM", "PANIC-DEVICE", "DISK-CACHE-POLICY", "INVTSC-WINDOWS",
+            "WIN-VBS-NESTED", "DC-RESTORE-ROLLBACK", "WIN-SHUTDOWN-GRACE", "WIN-RESERVED-MEMORY")
 KIND_RULES = {"VirtualMachine": VM_RULES,
-              "VirtualMachineInstance": ("AGENT-MISSING", "NODE-OVERCOMMIT"),
-              "KubeVirt": ("MIGRATION-BANDWIDTH",),
+              "VirtualMachineInstance": ("AGENT-MISSING", "NODE-OVERCOMMIT", "WIN-VBS-NESTED",
+                                         "WIN-SHUTDOWN-GRACE"),
+              "KubeVirt": ("MIGRATION-BANDWIDTH", "WIN-VBS-NESTED"),
               "Node": ("NODE-OVERCOMMIT",),
               "NetworkAttachmentDefinition": ("NAD-CONTAINER-IF",),
-              "Setting": ("NODE-OVERCOMMIT", "MIGRATION-BANDWIDTH")}
+              "Setting": ("NODE-OVERCOMMIT", "MIGRATION-BANDWIDTH", "WIN-RESERVED-MEMORY", "MIGRATION-NETWORK")}
 # point 359 : pas d'adresse Prometheus en 2.11.0, ces règles ne sont jamais évaluées
 METRIC_RULES = ("MET-CPU-THROTTLE", "MET-RX-DROPS", "MET-VCPU-DELAY")
 

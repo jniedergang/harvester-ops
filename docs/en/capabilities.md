@@ -38,6 +38,23 @@ deployment. Available as auditable bash and mirrored in the console.
   its own system keeps `RerunOnFailure`, Harvester's default, and is no
   longer restarted; a running `Manual` VM is started again through the
   `start` subresource, restoring its strategy alone does not start it.
+- **Longhorn replica rebuild restored to its own value (2.11.1)**: the
+  shutdown records `concurrent-replica-rebuild-per-node-limit` before
+  setting it to 0; the startup waits for Longhorn in a bounded window
+  (`--longhorn-timeout`, `longhorn.restore_timeout`, 1200 s by default)
+  and puts that value back, read back. When Longhorn is still not ready,
+  the marker stays: the console completes the restore by itself once
+  Longhorn is ready on the restarted cluster (tracked action
+  `rebuild-restore`, under the cluster lock, kill-switch
+  `longhorn.auto_restore_rebuild: false`), or an administrator does with
+  **Re-enable replica rebuild** in the overview, or
+  `harvester-startup.sh --restore-only`. The overview and the host menu
+  say when rebuild is disabled, including a 0 set by someone else (never
+  changed by the console on its own; a startup still puts back 5). Run as
+  root on the host, the shutdown and the startup never open the marker,
+  the cluster lock or their log by path (security fix of 2.11.1).
+  Verified by tests against a simulated cluster; a real cold boot was not
+  replayed for this release.
 - **VM ordering groups** — VMs stop/restart in configurable groups:
   sequential *between* groups, parallel *within* a group, with per-group
   priority.
@@ -1133,7 +1150,8 @@ changed and restored.
   replica failed on a healthy node, and Longhorn rebuilt a new one. Longhorn
   volumes whose claim was deleted are shown too, marked as such.
 - **Overview metrics**: nodes, VMs running, Longhorn volume count and
-  rebuild limit, node table.
+  rebuild limit, node table; a banner when replica rebuild is disabled
+  (2.11.1).
 - **Prometheus `/metrics`** — action counters/durations, in-flight gauge,
   kubectl call outcomes **broken down by cluster**.
 - **`/healthz/ready`** — readiness probe returning 503 when config,
@@ -4977,11 +4995,12 @@ Details, limits and what was not verified: [secrets.md](secrets.md#per-person-to
 ## 13. Reports: VM audits (console + CLI, 2.11.0)
 
 A read-only audit of the VMs of one or several clusters by
-harvester-reports 0.2.0 (embedded, pinned wheel), kept as one combined
-report: one part and counters per cluster, totals, and what could not be
-read shown per cluster. 18 rules (emulated hardware, Windows settings,
-domain controllers, guest agent, drivers, placement, network, migration,
-node overcommit; the three Prometheus rules are not evaluable in 2.11.0).
+harvester-reports (embedded, pinned wheel: 0.3.0 since 2.11.1), kept as one
+combined report: one part and counters per cluster, totals, and what could
+not be read shown per cluster. 27 rules since 2.11.1, 18 in 2.11.0 (emulated
+hardware, Windows settings, domain controllers, guest agent, drivers,
+placement, network, migration, node overcommit; the three Prometheus rules
+are not evaluable).
 
 | Function | Console | CLI |
 |---|---|---|

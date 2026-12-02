@@ -4,6 +4,329 @@ All notable changes to this project will be documented here.
 Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This file summarises each minor release; per-patch detail lives in `git log`.
 
+## [2.11.1] - 2026-12-01 - Security fix for the shutdown and startup run as root, Longhorn replica rebuild restored after a slow cold boot, harvester-reports 0.3.0
+
+### Security
+- **The harvester-ops tools run as root on the console host executed what
+  the console account wrote in its declarations** (found during an internal
+  review). Run with `sudo`, `harvester-shutdown.sh`, `harvester-startup.sh`
+  (including `--restore-only`), `harvester-status.sh` and the Python tools
+  that read cluster or host declarations read them as root: the cluster
+  declarations of `<state>/clusters.d`, the kubeconfigs and SSH keys the
+  console stores, its SSH settings. A kubeconfig can ask `kubectl` to run a
+  command to get credentials (`exec` plugin), and the SSH port, key and user
+  were put on the `ssh` command line without quoting, so a compromised
+  console could have a command run as root on the host. That is a path from
+  the console account to root on the host. Affected: 1.78.0 (clusters
+  declared by the console in its state directory) to 2.11.0, and each
+  Python tool since it reads these declarations. Fixed:
+  - **run as root, every such tool re-runs under the `harvester-ops`
+    account before it reads anything** (`bin/lib/root_drop.py`, the rule of
+    `harvester-secrets` since 2.9.0): a child process drops groups, group
+    and user ids (real, effective and saved, checked, and a return to root
+    must fail), gets a minimal environment (fixed `PATH`, the account's
+    `HOME`, language, terminal, proxies and `HARVESTER_OPS_*` settings
+    only) and its own session, without the root terminal as controlling
+    terminal. The child keeps no capability (`CapEff`, `CapPrm` and
+    `CapAmb` read back after the drop, refused otherwise) and no descriptor
+    beyond 0, 1 and 2, up to the real descriptor limit. Signals are blocked
+    from the fork until the root parent has set its relays (the child puts
+    them back to default just before it runs the tool); Ctrl-Z is ignored,
+    since the child cannot be stopped with its parent. The root parent only
+    waits, relays Ctrl-C and returns the exit code; it runs with `python3
+    -I` and works with Python 3.6 (`python3` of SLES 15 and RHEL 8). The
+    tool is refused (exit 77) when the account does not exist or the drop
+    cannot be completed.
+    Tools covered: the three scripts above and `harvester-{kvm,resources,
+    capi,replication,folders,registry,containers,audit,artefacts,
+    vm-transfer,forklift,network,baremetal,plans,bookings,gpus}`.
+    `harvester-secrets` keeps its own drop; the update and secret store
+    agents stay root and read no declaration;
+  - **SSH settings are checked and passed as separate arguments**: port 1
+    to 65535, user made of letters, digits, `_`, `.` and `-`, key path not
+    starting with `-`; options built as an array, and `--` before the
+    destination.
+  - **What changes for administrators**: `sudo harvester-shutdown.sh ...`
+    (and the other tools) now does its work as `harvester-ops`. It can use
+    only what the console can read: `config.yaml` and the files of the
+    console, as before for the console itself; a kubeconfig or SSH key
+    readable by root only is no longer usable, give it to the
+    `harvester-ops` group or declare it in the console. Root's SSH agent,
+    default SSH keys and `TMPDIR` are no longer used, nor environment
+    overrides such as `DRY_RUN`, `VERBOSE` or `KUBECONFIG`: use the options
+    (`HARVESTER_OPS_*` settings are kept); a script started with `DRY_RUN`
+    set and without `--dry-run` stops with exit code 2, so a dry run asked
+    that way never becomes a real shutdown. Relative paths given to file
+    options (`--config`, `--spec`, `--spec-file`, `--kubeconfig`, ...) are
+    made absolute against the current directory before the re-run; the tool
+    runs in that directory, or in `/` when the account cannot enter it.
+    Prompts still work: without a controlling terminal, the script reads its
+    standard input when it is a terminal and a question can be asked;
+    otherwise (`--yes`, no `--interactive`, input not a terminal) it reads
+    `/dev/null`. The Python tools keep their standard input, which carries
+    data (`-`, `--*-stdin`). The output stays the root terminal: set
+    `Defaults use_pty` in the sudoers so that a process left behind cannot
+    use it after the command. The kernel session keyring stays the root
+    session's (nothing is kept there). The log header says
+    `user=harvester-ops (run as root by <sudo user>)`;
+  - **`install.sh` closes cron, at and lingering for `harvester-ops`**
+    (install and `--upgrade`): the account is added to `/etc/cron.deny`
+    and `/etc/at.deny` when these files exist (never created: on some
+    systems that would open cron or at to every other account), an allow
+    file that lists it is reported, and lingering is disabled. Nothing
+    started as that account outlives the tool.
+- **`harvester-shutdown.sh` and `harvester-startup.sh` run as root on the
+  console host could write, truncate or create a host file chosen by the
+  console account** (found during an internal review). Run with `sudo` on
+  the host, they write their log and the cluster lock in
+  `/var/log/harvester-ops`, which belongs to the `harvester-ops` account
+  and is mounted read-write in its container. They opened these files by
+  path: a symbolic link left there by a compromised console made root
+  truncate, append to or create a file anywhere on the host, and a FIFO
+  blocked the shutdown. When the lock was busy, root also printed the
+  content of the file the lock name pointed to. That is a path from the
+  console account to root on the host. Affected: 1.44.1 (the directory
+  given to the console account) to 2.11.0 for the logs, 1.44.10 to 2.11.0
+  for the lock. Shutdowns and startups run by the console itself were not
+  affected (they run as the console account). Fixed: since the re-run
+  above, the scripts no longer write these files as root at all; the log,
+  the lock and the marker are created by `harvester-ops`, as for the
+  console. The layer below stays as a defence in depth, should a script
+  ever run as root without the re-run:
+  - **the cluster lock and the logs are opened through
+    `bin/lib/safe_fs.py`** by a small helper (`bin/lib/cli_files.py`): the
+    directory is held by a descriptor and the file opened without following
+    a link. The shell then reopens the file through `/proc/<pid>/fd/<n>`,
+    which names the open file, never a name of the directory. A log is a new
+    file (never a name already taken, links included), written through its
+    descriptor until the end, readable by the group of the directory
+    (0640), so the Activity tab lists it. A link, FIFO, hard link or
+    directory found in place of the lock is removed or set aside, never
+    followed, and a new lock file is created; a lock or log that root would
+    create is given to the owner (lock) or the group (log) of the directory,
+    so the console can still use it. The holder's note is written and read
+    through the descriptor, size-capped and cleaned of control characters;
+  - **the Longhorn marker** added in this release
+    (`<state>/longhorn-maintenance/<cluster>.json`, see below) is written,
+    read and removed the same way: directory created with the owner read on
+    the descriptor of the state directory, file written under a new name
+    (`O_CREAT|O_EXCL|O_NOFOLLOW`) with its mode and owner set on its
+    descriptor, then renamed into place; a read refuses a link, a FIFO, a
+    hard link and a file over 64 KiB (such a marker counts as damaged:
+    value unknown, 5 is put back). The marker was never in a published
+    release.
+  - Every other write of the shutdown, the startup and `--restore-only`
+    was checked: the identity copy of the kubeconfig goes to a private
+    `mktemp` directory, the secret copies are made by `harvester-secrets`
+    (2.9.0 rules); nothing else is written in a directory of the console
+    account.
+- **Rolling back below 2.11.1** reinstalls the scripts of that version,
+  with these flaws.
+
+### Fixed
+- **Replica rebuild left disabled after a startup.** On harv1 (Harvester
+  1.9.1) on 01/12/2026, the startup gave up re-enabling Longhorn replica
+  rebuild after 6 tries in 60 s: after the cold boot, the Longhorn webhook
+  answered more than 20 minutes later. The cluster then ran with
+  `concurrent-replica-rebuild-per-node-limit` at 0 until a person set it
+  back by hand (same failure on 09/09/2026). Step 4 of the startup now waits
+  for Longhorn in a bounded window: `longhorn-manager` ready, setting
+  readable, patch accepted and read back, each check shown as a progress
+  step. Window: `--longhorn-timeout <s>`, else `longhorn.restore_timeout` in
+  `config.yaml`, else 1200 s. A per-engine read back
+  (`{"v1":"5","v2":"5"}` after setting `5`) counts as a success.
+- **The value put back is the one before the shutdown**, no longer a
+  hard-coded 5. The shutdown records it in a marker of the state directory
+  (`<state>/longhorn-maintenance/<cluster>.json`, mode 0600, one per
+  cluster, given the owner of the state directory when root writes it, so
+  the console's service account can read and clear it); the startup
+  restores it. Only a positive integer or a per-engine JSON value of
+  integers whose `v1` is not 0 is kept; anything else counts as unknown,
+  and 5 is put back. A value set meanwhile by someone is kept, and a cluster
+  already at 0 before the shutdown is left at 0.
+- **A startup without a marker still puts back 5** when it finds 0, as
+  before (shutdowns made by 2.11.0 and older leave no marker). Only the
+  console's automatic restore never changes a 0 without a marker.
+- The marker follows its cluster: removed when the cluster is deleted,
+  moved when it is renamed.
+
+### Added
+- **Pending restore completed later.** When Longhorn is still not ready at
+  the end of the window, the startup ends with a clear warning and keeps
+  the marker. The console then completes the restore by itself, with the
+  tracked action `rebuild-restore` (author `console`, visible in Activity),
+  when all of these hold: Longhorn is ready; the cluster restarted after
+  the marker was set (every ready `longhorn-manager` container started
+  after it, so never right after a shutdown whose last node is still
+  powering off); no shutdown, startup or restore runs in the console. The
+  console cannot always see a shutdown or a startup run on the host: in
+  the packaged container, `/proc/locks` does not show the locks of host
+  processes. The action takes the cluster lock itself; when it is held, it
+  does nothing (step `lock` skipped, no failure) and the console tries
+  again ten minutes later. A stale marker (setting already restored) is
+  also removed by this action, under the lock, never by the console
+  directly. Kill-switch read at each pass: `longhorn:
+  {auto_restore_rebuild: false}`.
+- **Finding and action in the console.** The cluster overview shows a
+  banner "Longhorn replica rebuild is disabled (0) since <time>;
+  maintenance left by a shutdown", and the host menu a warning badge, both
+  with a tooltip, in the five languages. **Re-enable replica rebuild**
+  (administrators, `POST /api/clusters/<cluster>/longhorn-rebuild/restore`)
+  runs the same tracked action. A 0 set without a marker is shown too, as
+  set by someone else, and never changed automatically.
+- **Command line**: `harvester-startup.sh --cluster <name> --restore-only`
+  (no power-on, no uncordon, no VM restart, no prompt; takes the cluster
+  lock), the command the console action runs; `--if-free` makes a busy
+  lock a no-op instead of an error (used by the automatic restore).
+
+### Changed
+- **harvester-reports 0.3.0** embedded instead of 0.2.0 (wheel of the
+  GitHub release v0.3.0, sha256 `1a65ecce...a975`, pinned in
+  `scripts/embedded-providers.env`, `web/requirements-embedded.txt` and
+  `bin/lib/audit_reports.py`). Same API and report schema (version 1).
+  Nine new rules, 27 in all: `WIN-VBS-NESTED`, `DC-RESTORE-ROLLBACK`,
+  `WIN-SHUTDOWN-GRACE`, `MIGRATION-SINGLE-STREAM`, `MIGRATION-NETWORK`,
+  `WIN-RESERVED-MEMORY`, `PANIC-DEVICE`, `DISK-CACHE-POLICY`,
+  `INVTSC-WINDOWS`. The pre-launch check knows which kinds they read (read
+  in the 0.3.0 source): a refused VM list makes all of them not evaluable;
+  a refused VMI list adds `WIN-VBS-NESTED` (Windows version) and
+  `WIN-SHUTDOWN-GRACE` (value in effect); a refused KubeVirt list adds
+  `WIN-VBS-NESTED` (default CPU model); a refused Setting list adds
+  `WIN-RESERVED-MEMORY` and `MIGRATION-NETWORK`. Reports stored by 2.11.0
+  still open and download as before.
+- The "switch rebuilding back on" fix of the Storage view puts back the
+  recorded value too, and is refused while a `rebuild-restore` runs.
+- A `rebuild-restore` running on a cluster blocks its shutdown and startup
+  in the console, and the reverse.
+- The Activity tab names the logs of `rebuild-restore` runs by their
+  cluster and action.
+- A warning about an unreadable `/proc/locks` no longer names one guard
+  only: both background guards read it.
+
+### Tests
+- `tests/api/test_root_cli_drop_2111.py`: with a fake `id` answering 0,
+  `harvester-status.sh`, `harvester-startup.sh --restore-only` and
+  `harvester-shutdown.sh --dry-run` against a console-declared cluster
+  whose kubeconfig carries an `exec` plugin (the real `kubectl` ran it on
+  the previous state, even in dry run; it never runs now); nine SSH
+  settings that tried to add an option or were out of range; each of the
+  16 Python tools re-run before anything else, with `os.geteuid` stubbed,
+  and none importing a project library before; the drop itself (order,
+  check, refused return to root, partial drop, missing or root account,
+  clean environment, signal relay, exit code, new session, a real
+  unprivileged fork refused). 50 of its tests fail on the previous state.
+  Twenty mutations played: nineteen caught; the twentieth (an error of the
+  drop calls swallowed) is equivalent, the identity check right after
+  refuses the half-dropped child.
+- `tests/api/test_root_drop_hardening_2111.py`: the exit code with
+  `os.waitstatus_to_exitcode` removed (Python 3.6), normal and killed
+  children; nothing newer than 3.6 in `root_drop.py`; signals blocked from
+  the fork to the relays, Ctrl-Z ignored, unblocked when the fork fails;
+  the descriptor limit (hard limit above 65536, unbounded limit); the
+  capabilities read back (left, raisable or ambient: refused; unreadable:
+  refused); when the scripts give `/dev/null` as input, played on a
+  pseudo-terminal; relative file options made absolute (CLI and the 16
+  Python tools, each checked against its own options); `DRY_RUN` from the
+  environment refused without `--dry-run`; every tool of
+  `bin/` drops or is exempt with its reason; the `install.sh` cron, at
+  and lingering step on temporary files. A true root in a Python 3.6
+  container (release check, `HOPS_PY36_PODMAN`): the code of the child,
+  no capability, default signals, `/dev/null` input, no inherited
+  descriptor even above 65536, absolute `--config`. 100 of its tests fail on
+  the previous state; 34 mutations played, 33 caught, the last one (a final
+  `return 0` of the install step) is equivalent.
+- `tests/api/test_root_cli_no_follow_2111.py`: a link planted in place of
+  the marker directory, of the marker, of its temporary file (also swapped
+  for a link right after it is written) and under every temporary name; a
+  FIFO, a symbolic link, a hard link and an oversized file as marker; a
+  removal through a planted directory link; what root hands over (only
+  what it created, to the owner of the state directory); a link, a FIFO
+  and a hard link in place of the cluster lock, a busy lock whose name
+  points to a locked secret file; links planted under the next log names
+  and a log swapped for a link during the run; ownership and mode of what
+  root creates for the lock and the logs, a directory set aside, a lock
+  left to root by an older version, note lines that cannot be forged;
+  source checks of the marker module and of `common.sh`. 17 of its tests
+  fail on the previous development state (each for the reason it names:
+  target truncated or written, mode changed, owner changed by path, shell
+  blocked on a FIFO, secret printed).
+- `tests/api/test_longhorn_rebuild_restore_2111.py` runs the shutdown and
+  restore functions of `common.sh` and `harvester-startup.sh --restore-only`
+  against a simulated kubectl (late `longhorn-manager`, unreadable setting,
+  refused patches, patch accepted without effect, per-engine values and
+  read back, the cluster lock and `--if-free`), the value validation table,
+  the marker dated again by a new shutdown and the startup marker dated
+  before the power-on; 28 of its first tests fail on 2.11.0.
+- `tests/api/test_longhorn_rebuild_console_2111.py`: the action and its
+  parity with the command line, busy rules, the finding in `/api/status`
+  and `/api/hosts`, the guard (marker only, Longhorn ready, restart after
+  the marker, stale marker handed to the action, quiet retry when the host
+  holds the lock, kill switch, backoff, launch outside a request), the
+  Storage fix value. `tests/api/test_longhorn_marker_lifecycle_2111.py`:
+  marker removed with its cluster, moved with a rename.
+- `tests/e2e/test_longhorn_rebuild_2111.py`: overview banner, tooltip,
+  button, French text, greyed button while busy, host menu badge.
+- Mutations, each caught: recorded value ignored, marker cleared on
+  failure, no read-back, pending marker overwritten by a new shutdown,
+  6-try cap, operator value overwritten, guard acting on a 0 without
+  marker, guard ignoring busy, the CLI lock or the kill switch, restore
+  not counted as a sequence, a 0 without marker marked automatic; and for
+  the review fixes (28 played, all caught): marker directory link refused
+  instead of replaced, marker not handed over, no size cap, unsafe marker
+  forgotten, link left in place of the directory, lock entry not replaced,
+  hard link accepted, log reopened by name, root log or lock not given its
+  owner, taken log name not skipped, no restart check, `any` instead of
+  `all`, same second counted as later, shutdown not dating the marker
+  again, startup marker dated at the end, guard ignoring the restart,
+  stale marker skipped by the guard, busy skip counted as a failure,
+  automatic restore without `--if-free`, `--if-free` exiting 3, 0 accepted
+  as a value, target not validated, `v1` at 0 accepted, marker kept on
+  delete or not moved on rename, strict read back, other non-zero read
+  back not kept.
+
+- harvester-reports: kind-to-rules cases for the VMI, KubeVirt and Setting
+  kinds; with the real 0.3.0 wheel, every rule of its catalogue has its
+  kinds (27), and a real 0.2.0 report (`tests/fixtures/reports/
+  v020.to_dict.json`, produced by the published 0.2.0 wheel) is read,
+  combined and rendered. Mutations caught: VBS not tied to VMI,
+  `MIGRATION-NETWORK` dropped, a new VM rule missing (the last one only by
+  the real-wheel test).
+
+### Verified
+- Unit, API and browser tests above, and the full API and e2e suites.
+- Every case of the security fix played unprivileged in temporary
+  directories: the planted links, FIFOs and hard links, and what root would
+  hand over (recorded, not done); the `exec` plugin of a console kubeconfig
+  run by the real `kubectl` before the fix, never after.
+- The re-run as a true root with Python 3.6 in a container: ids, no
+  capability, signals, descriptors, standard input, paths and exit codes
+  (the previous state exited 1 after a successful child, and kept a
+  descriptor above 65536 and SIGPIPE ignored in the child).
+- harvester-reports 0.3.0: the release asset downloaded by hand has the
+  pinned sha256; `pytest tests/api/test_reports_vendor_2110.py --live -k
+  published` passes; the real-wheel contract tests pass with the wheel in
+  `web/vendor` (`make vendor-reports`).
+
+### Not verified
+- The tools run with `sudo` on a real host: the drop to `harvester-ops`
+  (ids, groups, session, environment), `kubectl` and `ssh` running as that
+  account, prompts read from standard input and Ctrl-C relayed are verified
+  unprivileged only (stubbed ids, fake `id`, recorded calls). To check on
+  the client VM during the release.
+- The shutdown and startup run as root on a real host after this fix:
+  the log, lock and marker created by `harvester-ops` through the re-run,
+  and the console reading them from its container, are verified with
+  recorded calls only. `install.sh` closing cron, at and lingering is
+  verified on temporary files only.
+- A real cold boot of a cluster with this release: harv1 was in use by
+  another session and no cluster was shut down for it. The waiting window,
+  the restart check (container start times against the marker, which
+  assumes host and node clocks in sync) and the automatic completion are
+  verified against a simulated cluster only.
+- harvester-reports 0.3.0 against a live cluster: no cluster was audited
+  for this release; the new rules were read in the source, not seen on
+  real VMs.
+
 ## [2.11.0] - 2026-11-30 - Reports: VM audits of one or several clusters
 
 ### Added

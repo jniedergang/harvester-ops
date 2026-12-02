@@ -4,16 +4,25 @@ Since 2.11.0 the console has a top-level **Reports** section, between
 Migrations and Shared resources. It runs a read-only audit of the VMs of one
 or several clusters with the public tool
 [harvester-reports](https://github.com/jniedergang/harvester-reports)
-0.2.0, and keeps the result as one combined report: one part per cluster,
+(0.3.0 since 2.11.1, 0.2.0 in 2.11.0), and keeps the result as one combined report: one part per cluster,
 counters per cluster and in total, and the clusters that could not be fully
 read shown as such, never counted as compliant.
 
-The audit checks 18 rules: emulated hardware (network card, disk bus),
+The audit checks 27 rules: emulated hardware (network card, disk bus),
 Windows settings (Hyper-V enlightenments, timers), domain controllers
 (sizing, anti-affinity), guest agent, drivers, large VM placement, network
 (single queue, interface of a network attachment), migration bandwidth,
-node overcommit, and three rules measured by Prometheus. Nothing is written
-on the clusters.
+node overcommit, and three rules measured by Prometheus. Since 2.11.1
+(harvester-reports 0.3.0), nine more: `WIN-VBS-NESTED` (Windows 11 / Server
+2025 that may run VBS nested), `DC-RESTORE-ROLLBACK` (domain controller
+restored from a VM snapshot or backup), `WIN-SHUTDOWN-GRACE` (Windows
+shutdown grace period), `WIN-RESERVED-MEMORY` (Windows VM above 8 GiB with
+little reserved memory), `MIGRATION-SINGLE-STREAM` (large VM migrated over
+one stream), `MIGRATION-NETWORK` (no dedicated migration network),
+`PANIC-DEVICE` (Hyper-V panic device), `DISK-CACHE-POLICY` (risky disk cache
+or error policy) and `INVTSC-WINDOWS` (invariant TSC on Windows). Reports
+stored by 2.11.0 still open and download as before. Nothing is written on
+the clusters.
 
 ## Running an audit
 
@@ -139,7 +148,7 @@ shown once as a note step (`config`) of the action, not as an error.
 
 ## Known limits
 
-harvester-reports 0.2.0 runs `kubectl` with `PATH` and a temporary `HOME`
+harvester-reports runs `kubectl` with `PATH` and a temporary `HOME`
 only. A kubeconfig that uses an exec credential plugin needing other
 environment variables (cloud profile, token cache path...) cannot be
 audited, and `HTTPS_PROXY` / `NO_PROXY` are not passed: a cluster reached

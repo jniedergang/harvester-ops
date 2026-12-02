@@ -41,6 +41,17 @@ Delete the offending pod (or its parent workload) before continuing.
 
 The node OS is already down or unreachable. The script logs a warning but continues — manual verification recommended.
 
+### `sudo harvester-...` exits with 77 or cannot read a file (2.11.1)
+
+Run as root, the tools re-run as `harvester-ops` before reading any
+declaration. Exit 77: that account does not exist on this host (run them
+where the console is installed). "Permission denied" on a kubeconfig or an
+SSH key: the file is readable by root only; give it to the `harvester-ops`
+group (`chgrp harvester-ops <file>; chmod 0640 <file>`) or declare the
+cluster in the console. "invalid SSH port/user/key" when loading a
+cluster: fix the SSH settings of its declaration (port 1 to 65535, user
+without spaces, key path not starting with `-`).
+
 ## During startup
 
 ### API doesn't come up
@@ -75,6 +86,31 @@ Common causes:
 
 - CNI plugin not ready (Calico/Multus). Check `kubectl -n kube-system get pods | grep -E 'calico|multus'`.
 - Container runtime (containerd) didn't start. Restart `rke2-agent`.
+
+### Replica rebuild stays disabled after a startup (2.11.1)
+
+The startup log says `Rebuild Longhorn NON réactivé` and step 4 ends in
+warning. Longhorn was not ready within `--longhorn-timeout` (default 1200
+s): after a cold boot its webhook can answer late. Nothing is lost, the
+marker of the shutdown stays in `<state>/longhorn-maintenance/<cluster>.json`.
+
+- Wait: the console re-enables it by itself once Longhorn is ready on the
+  restarted cluster (action `rebuild-restore` in Activity), unless
+  `longhorn.auto_restore_rebuild` is `false`. It does not act while the
+  marker is more recent than the start of every ready `longhorn-manager`
+  (for example a shutdown that did not power the nodes off, or a host clock
+  ahead of the nodes): use the button then. An action whose step `lock`
+  says skipped found a shutdown or startup running from the host; the
+  console tries again ten minutes later.
+- Or run **Re-enable replica rebuild** in the cluster overview (admin), or
+  `harvester-startup.sh --cluster <name> --restore-only`.
+- If it keeps failing, check Longhorn itself:
+  `kubectl -n longhorn-system get pods`, and the webhook
+  (`kubectl -n longhorn-system get validatingwebhookconfigurations`).
+
+The overview says "not by a shutdown of this console" when the setting is
+`0` without a marker: someone set it. The console leaves it alone; the
+button puts back `5`, and so does a startup.
 
 ### VMs stay in `Halted` after startup
 
@@ -1029,7 +1065,7 @@ the whole action.
 
 ### A cluster behind a proxy or with an exec credential plugin is not read
 
-harvester-reports 0.2.0 runs `kubectl` with `PATH` and a temporary `HOME`
+harvester-reports runs `kubectl` with `PATH` and a temporary `HOME`
 only: `HTTPS_PROXY`, `NO_PROXY` and the variables an exec credential plugin
 needs are not passed, so that cluster ends with a read error. Use a
 kubeconfig with a token or a client certificate, reached without a proxy,

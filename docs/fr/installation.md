@@ -488,6 +488,57 @@ correctif tout de suite, installer la 2.8.3 avec `sudo ./install.sh
 --upgrade`. Revenir à une version plus ancienne réinstalle son agent et son
 installeur, sans ce correctif.
 
+**Correctif de sécurité (2.11.1).** Lancés par root (avec `sudo`),
+`harvester-shutdown.sh`, `harvester-startup.sh`, `harvester-status.sh` et
+tous les outils qui lisent des déclarations de clusters ou d'hôtes se
+relancent sous le compte `harvester-ops` avant de les lire : un kubeconfig
+écrit par la console peut demander à `kubectl` de lancer une commande. La
+relance ne garde aucune capacité (vérifié après le changement de compte),
+a sa propre session sans le terminal de root comme terminal de contrôle,
+un environnement minimal et aucun descripteur au-delà des trois standard.
+Les signaux restent bloqués jusqu'à ce que le parent root puisse les
+relayer ; Ctrl-Z est ignoré. Le port, l'utilisateur et la clé SSH sont
+vérifiés et passés en arguments séparés. `python3` 3.6 (SLES 15, RHEL 8)
+suffit à la relance des scripts. Ce qui change quand on lance un outil en
+root :
+
+- il n'utilise que ce que la console peut lire : donner un kubeconfig ou
+  une clé lisible par root seul au groupe `harvester-ops` ;
+- il n'utilise plus l'agent SSH de root, ses clés SSH par défaut, son
+  `TMPDIR`, ni les variables d'environnement comme `DRY_RUN`, `VERBOSE` ou
+  `KUBECONFIG` : passer l'option à la place (`--dry-run`, `--verbose`,
+  `--kubeconfig`). Les réglages `HARVESTER_OPS_*`, la langue, le terminal
+  et les mandataires sont gardés. Un script lancé avec `DRY_RUN` posé et
+  sans `--dry-run` s'arrête (code 2) au lieu de s'exécuter pour de vrai ;
+- les chemins relatifs donnés aux options de fichier (`--config`,
+  `--spec`, `--spec-file`, `--kubeconfig`...) sont rendus absolus par
+  rapport au répertoire courant avant la relance. L'outil travaille ensuite
+  dans ce répertoire, ou dans `/` si `harvester-ops` ne peut pas y entrer :
+  les autres chemins relatifs demandent cet accès, sinon les donner en
+  chemin absolu ;
+- le journal, le verrou du cluster et le marqueur Longhorn sont créés par
+  `harvester-ops`, comme quand la console lance l'outil. Ils restent ouverts
+  par descripteur sans suivre de lien : une défense en profondeur si un
+  script tournait un jour en root sans la relance ;
+- quand le script ne pose aucune question (`--yes`, pas de
+  `--interactive`, ou une entrée standard qui n'est pas un terminal), son
+  entrée standard est `/dev/null`. Les outils Python gardent la leur (`-`
+  et les options `--*-stdin` y lisent des données). La sortie reste le
+  terminal de root : poser `Defaults use_pty` dans le sudoers pour qu'un
+  processus resté en arrière-plan ne puisse plus s'en servir une fois la
+  commande terminée ;
+- le trousseau de session du noyau reste celui de la session root ; les
+  outils n'y rangent rien.
+
+`install.sh` (installation et `--upgrade`) ajoute `harvester-ops` à
+`/etc/cron.deny` et `/etc/at.deny` quand ces fichiers existent (il ne les
+crée jamais : sur certains systèmes, cela ouvrirait cron ou at à tous les
+autres comptes), prévient si un fichier allow le cite et désactive le
+linger de ce compte : rien de lancé sous ce compte ne survit à l'outil.
+Code de sortie 77 : le compte manque ou le changement de compte n'a pas pu
+aller au bout. Revenir sous la 2.11.1 réinstalle les scripts sans ces
+correctifs.
+
 ## Agent du magasin de secrets et OpenBao (2.9.0)
 
 `install.sh` (installation et `--upgrade`) installe l'agent du magasin de

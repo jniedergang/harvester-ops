@@ -2720,7 +2720,7 @@ def start_action(action, cluster, dry_run=False, interactive=False,
 
     if action == "shutdown":
         script = BIN_DIR / "harvester-shutdown.sh"
-    elif action == "startup":
+    elif action in ("startup", LH_RESTORE_ACTION):
         script = BIN_DIR / "harvester-startup.sh"
     elif action == "status":
         script = BIN_DIR / "harvester-status.sh"
@@ -2731,6 +2731,8 @@ def start_action(action, cluster, dry_run=False, interactive=False,
 
     cmd = ["/usr/bin/env", "bash", str(script), "--cluster", cluster]
 
+    if action == LH_RESTORE_ACTION:
+        cmd.append("--restore-only")       # 2.11.1 : rétablissement Longhorn seul
     if dry_run:
         cmd.append("--dry-run")
     if snapshot and action == "shutdown":
@@ -2765,13 +2767,15 @@ def start_action(action, cluster, dry_run=False, interactive=False,
     with ACTIONS_LOCK:
         # Contrôle et inscription sous le même verrou : deux requêtes
         # simultanées ne peuvent pas passer toutes les deux.
-        if action in CLUSTER_SEQUENCES and not dry_run:
+        if action in CLUSTER_SEQUENCES + (LH_RESTORE_ACTION,) and not dry_run:
             # 2.4.0 (revue m10) : un déroulé de plan en cours sur ce cluster
             # bloque aussi l'arrêt (l'inverse l'était déjà), qu'il tourne ici
-            # ou dans la ligne de commande (verrou du cluster)
+            # ou dans la ligne de commande (verrou du cluster). 2.11.1 : le
+            # rétablissement Longhorn (`rebuild-restore`) compte comme eux.
             busy = next((r for r in ACTIONS.values()
                          if r.cluster == cluster and not r.dry_run and r.status in ("starting", "running")
-                         and (r.action in CLUSTER_SEQUENCES or r.action == f"deploy:{cluster}")),
+                         and (r.action in CLUSTER_SEQUENCES + (LH_RESTORE_ACTION,)
+                              or r.action == f"deploy:{cluster}")),
                         None)
             if busy is None:
                 holder = _deploy_lock_holder(cluster)
@@ -5070,7 +5074,7 @@ def api_status(cluster):
                 _note_cluster_denial(line)
         except (ValueError, AttributeError):
             pass
-        return Response(out, mimetype="application/json")
+        return Response(_status_with_rebuild_finding(cluster, out), mimetype="application/json")
     except subprocess.CalledProcessError as e:
         stderr = e.stderr.decode() if e.stderr else ""
         # Friendlier diagnostics: the recurring "Overview empty" symptom was
@@ -5099,6 +5103,25 @@ def api_status(cluster):
         }), 500
     except subprocess.TimeoutExpired:
         return jsonify({"error": "status timeout"}), 504
+
+
+def _status_with_rebuild_finding(cluster, out):
+    """2.11.1 : ajoute à l'état du cluster le constat sur la reconstruction
+    des répliques Longhorn (`longhorn.rebuild_finding`, None si rien à
+    dire). Sortie illisible : rendue telle quelle."""
+    try:
+        data = json.loads(out)
+    except (ValueError, TypeError):
+        return out
+    if not isinstance(data, dict):
+        return out
+    lh = data.get("longhorn") if isinstance(data.get("longhorn"), dict) else None
+    if lh is None:
+        return out
+    current = lh.get("concurrent_rebuild_limit")
+    current = None if current in (None, "", "?") else str(current)
+    lh["rebuild_finding"] = _lh_finding(cluster, current)
+    return json.dumps(data)
 
 
 @app.route("/api/namespace/<cluster>/<namespace>")
@@ -11098,6 +11121,9 @@ def _harvester_hosts():
                     vm_count, vm_count_age = total, st_age
         upg = _peek_read("api_upgrade", {"cluster": name}) or {}
         out.append({"kind": "harvester", "name": name, "state": state, "error": error,
+                    # 2.11.1 : reconstruction Longhorn coupée (marqueur, ou 0 lu
+                    # par la dernière vue d'ensemble), pastille du menu
+                    "rebuild": _host_rebuild_notice(name),
                     "vm_count": vm_count,
                     # âge (s) de la lecture reprise pour le nombre, dit dans le bandeau
                     "vm_count_age": int(vm_count_age) if vm_count_age is not None else None,
@@ -11105,6 +11131,20 @@ def _harvester_hosts():
                     "version": upg.get("current") or None, "favorite": False,
                     "folder": None, "origin": origin})
     return out
+
+
+def _host_rebuild_notice(name):
+    """{code, since} quand la reconstruction des répliques Longhorn du
+    cluster est coupée, sinon None. Aucune lecture du cluster : le marqueur
+    de l'arrêt, et la valeur de la dernière vue d'ensemble partagée."""
+    st = _peek_read("api_status", {"cluster": name})
+    current = None
+    if isinstance(st, dict) and not st.get("unreachable"):
+        lh = st.get("longhorn") if isinstance(st.get("longhorn"), dict) else {}
+        raw = lh.get("concurrent_rebuild_limit")
+        current = None if raw in (None, "", "?") else str(raw)
+    f = _lhm.finding(_lh_marker(name), current)
+    return {"code": f["code"], "since": f["since"]} if f else None
 
 
 def _kvm_hosts_menu():
@@ -13883,6 +13923,12 @@ def api_clusters_update(name):
             for _cls, _old, new_ref in moved_refs:   # copies sous le nouveau nom retirées
                 _secret_forget(new_ref)
             raise
+        if cluster["name"] != name:
+            # 2.11.1 (revue M2) : le marqueur Longhorn suit le cluster renommé
+            try:
+                _lhm.move(_state_dir(), name, cluster["name"])
+            except (ValueError, OSError) as e:
+                log.warning("longhorn marker of %s not moved to %s: %s", name, cluster["name"], type(e).__name__)
     for cls, old_ref, _new in moved_refs:
         _secret_forget(old_ref)
         with contextlib.suppress(Exception):
@@ -13950,6 +13996,12 @@ def api_clusters_delete(name):
             _atomic_write_config(raw)
         else:
             _delete_console_cluster(name)
+        # 2.11.1 (revue M2) : un marqueur Longhorn ne survit pas au cluster
+        # (un cluster recréé sous ce nom hériterait d'un rétablissement)
+        try:
+            _lhm.clear(_state_dir(), name)
+        except (ValueError, OSError) as e:
+            log.warning("longhorn marker of %s not removed: %s", name, type(e).__name__)
     if origin != "config":
         # 2.9.0 : secrets migrés de ce cluster retirés d'OpenBao (hors du
         # verrou des déclarations : OpenBao coupé ne bloque pas les autres
@@ -14569,7 +14621,7 @@ def api_stream(run_id):
 # est `AAAAMMJJ-HHMMSS-<cluster>-<action>.log`, et un nom de cluster peut
 # contenir des tirets (`harv-second`) tout comme un nom d'action
 # (`ns-stop`) : c'est la liste des actions connues qui lève l'ambiguïté.
-_LOG_ACTIONS = ("shutdown", "startup", "status", "ns-stop", "ns-start", "action")
+_LOG_ACTIONS = ("shutdown", "startup", "status", "ns-stop", "ns-start", "action", "rebuild-restore")
 _LOG_NAME_RE = re.compile(
     r"^(\d{8})-(\d{6})-(?P<cluster>.+?)-(?P<action>" + "|".join(_LOG_ACTIONS) + r")\.log$")
 
@@ -15636,7 +15688,7 @@ def _power_action_running(cluster):
     with ACTIONS_LOCK:
         runs = list(ACTIONS.values())
     return any(getattr(r, "cluster", None) == cluster
-               and getattr(r, "action", None) in ("shutdown", "startup")
+               and getattr(r, "action", None) in ("shutdown", "startup", LH_RESTORE_ACTION)
                and getattr(r, "status", None) in ("starting", "running")
                for r in runs)
 
@@ -15670,7 +15722,12 @@ def _volume_fix_plan(entry, kind, cluster):
         if _power_action_running(cluster):
             return None, ("a cluster shutdown or startup is running, and it manages "
                           "this setting itself")
-        value = volume_health.REBUILD_LIMIT_RESTORED
+        # 2.11.1 : la valeur gardée par l'arrêt (marqueur), sinon 5 ; le
+        # marqueur devenu périmé est effacé par le prochain rétablissement
+        # (démarrage, action `rebuild-restore`, ou garde après redémarrage)
+        marker = _lh_marker(cluster)
+        value = _lhm.target(marker) if marker and marker.get("set_maintenance", True) \
+            else volume_health.REBUILD_LIMIT_RESTORED
         return {"kind": kind, "params": {"value": value},
                 "summary": f"{volume_health.REBUILD_LIMIT_SETTING} = {value}",
                 "args": ["-n", "longhorn-system", "patch", "settings.longhorn.io",
@@ -24183,7 +24240,11 @@ def _flock_held(path):
     échouer le vrai détenteur qui le prend sans attendre (outil de la pile,
     common.sh). Faux si le fichier n'existe pas. /proc/locks illisible :
     supposé tenu, pour tous les verrous, signalé une fois au journal (revue
-    finale m5)."""
+    finale m5). Limite (2.11.1, revue I2) : /proc/locks ne montre que les
+    verrous des processus de l'espace de PID du lecteur ; la console
+    empaquetée (conteneur sans --pid=host) ne voit donc pas le verrou d'une
+    commande lancée sur l'hôte. Un « faux » n'est pas une preuve : ce qui
+    agit sur le cluster reprend le verrou lui-même (common.sh)."""
     try:
         st = os.stat(path)
     except OSError:
@@ -24195,8 +24256,8 @@ def _flock_held(path):
     except OSError as e:
         if not _PROC_LOCKS_WARNED:
             _PROC_LOCKS_WARNED.append(True)
-            log_watch.warning("capi shim guard: /proc/locks unreadable (%s); cluster locks are taken as held, "
-                              "the ingress-expose guard skips clusters with a lock file", type(e).__name__)
+            log_watch.warning("cluster lock check: /proc/locks unreadable (%s); cluster locks are taken as held, "
+                              "the background guards skip clusters with a lock file", type(e).__name__)
         return True
 
 
@@ -24399,6 +24460,291 @@ def _start_capi_shim_guard():
         CAPI_SHIM_GUARD = CapiShimGuard()
         CAPI_SHIM_GUARD.start()
     return CAPI_SHIM_GUARD
+
+
+# ---------------------------------------------------------------------------
+# 2.11.1 : reconstruction des répliques Longhorn laissée coupée par un arrêt.
+# `harvester-shutdown.sh` met `concurrent-replica-rebuild-per-node-limit` à 0
+# et garde la valeur d'avant dans un marqueur (<état>/longhorn-maintenance/,
+# bin/lib/longhorn_maint.py) ; `harvester-startup.sh` la remet. Après un
+# démarrage à froid, Longhorn peut mettre plus de 20 minutes à l'accepter
+# (harv1, 01/12/2026) : si le démarrage n'y arrive pas, le marqueur reste.
+# La console le dit (vue d'ensemble du cluster, menu des hôtes), propose
+# l'action suivie `rebuild-restore` (admin, `harvester-startup.sh
+# --restore-only`), et la lance d'elle-même dès que Longhorn est prêt sur un
+# cluster redémarré depuis le marqueur (`LonghornRebuildGuard`, interrupteur
+# `longhorn: {auto_restore_rebuild: false}`). Un réglage à 0 sans marqueur
+# est dit, jamais changé d'office.
+# ---------------------------------------------------------------------------
+import longhorn_maint as _lhm  # noqa: E402
+
+LH_RESTORE_ACTION = "rebuild-restore"
+LH_RESTORE_MANUAL_TIMEOUT_S = 300     # action demandée : Longhorn a 5 min pour accepter
+LH_RESTORE_AUTO_TIMEOUT_S = 120       # garde : lancée quand Longhorn est déjà prêt
+LH_GUARD_POLL_S = 120
+LH_GUARD_START_S = 60
+LH_GUARD_BACKOFF_S = 600
+LH_GUARD_BACKOFF_MAX_S = 6 * 3600
+_LH_GUARD_WARNED = set()
+
+
+def _lh_marker(cluster):
+    """Marqueur de maintenance du cluster, ou None (absent, nom refusé)."""
+    try:
+        return _lhm.read(_state_dir(), cluster)
+    except (ValueError, OSError):
+        return None
+
+
+def _lh_auto_enabled():
+    """Seul un vrai `false` coupe la garde (même règle que la garde
+    d'ingress-expose) ; une autre valeur est signalée une fois au journal."""
+    cfg = load_config_ro().get("longhorn") or {}
+    if not isinstance(cfg, dict):
+        return True
+    value = cfg.get("auto_restore_rebuild")
+    if value is not None and not isinstance(value, bool):
+        key = repr(value)
+        if key not in _LH_GUARD_WARNED:
+            _LH_GUARD_WARNED.add(key)
+            log_watch.warning("config: longhorn.auto_restore_rebuild must be true or false (got %s); "
+                              "the replica rebuild guard stays on", type(value).__name__)
+        return True
+    return value is not False
+
+
+def _lh_busy(cluster):
+    """Ce qui tient le cluster (rien n'est relancé ce tour-ci), ou None :
+    arrêt, démarrage ou rétablissement en cours dans la console, ou arrêt /
+    démarrage lancé en ligne de commande quand son verrou est visible d'ici
+    (/proc/locks, même espace de PID ; voir _flock_held). Pas visible : le
+    script relancé reprend le verrou et rend la main (--if-free)."""
+    with ACTIONS_LOCK:
+        runs = list(ACTIONS.values())
+    for r in runs:
+        if getattr(r, "status", None) not in ("starting", "running") or getattr(r, "dry_run", False):
+            continue
+        act = str(getattr(r, "action", ""))
+        if getattr(r, "cluster", None) == cluster and (act in CLUSTER_SEQUENCES or act == LH_RESTORE_ACTION):
+            return act
+    if _flock_held(LOG_DIR / f".lock-{cluster}"):
+        return "shutdown-or-startup"
+    return None
+
+
+def _lh_finding(cluster, current):
+    """Constat sur le réglage du cluster (longhorn_maint.finding), avec
+    l'état de la garde automatique, ou None."""
+    f = _lhm.finding(_lh_marker(cluster), current, busy=bool(_lh_busy(cluster)))
+    if f is not None:
+        f["auto"] = f["code"] == "maintenance-left" and _lh_auto_enabled()
+    return f
+
+
+def _lh_start_restore(cluster, timeout, auto=False):
+    """Lance l'action suivie `rebuild-restore` (harvester-startup.sh
+    --restore-only). Rend l'action ; ActionBusy si un arrêt, un démarrage ou
+    un rétablissement tient déjà le cluster dans la console. Lancée par la
+    garde (`auto`), avec `--if-free` : si une commande de l'hôte tient le
+    verrou du cluster (invisible d'ici, voir _flock_held), le script ne fait
+    rien et le dit par une étape `lock` « skipped », sans échec."""
+    extra = ["--longhorn-timeout", str(int(timeout))] + (["--if-free"] if auto else [])
+    run = start_action(LH_RESTORE_ACTION, cluster, extra_args=extra)
+    run.result = dict(run.result or {}, by="console" if auto else "person", auto=bool(auto))
+    return run
+
+
+@app.route("/api/clusters/<cluster>/longhorn-rebuild/restore", methods=["POST"])
+@requires_auth
+@_rate_limit("10/minute")
+def api_longhorn_rebuild_restore(cluster):
+    """Réactiver la reconstruction des répliques (admin : préfixe
+    /api/clusters) : la valeur gardée par l'arrêt, sinon 5."""
+    if not any(c.get("name") == cluster for c in load_config_ro().get("clusters", [])):
+        return jsonify({"error": f"unknown cluster: {cluster}"}), 404
+    try:
+        run = _lh_start_restore(cluster, LH_RESTORE_MANUAL_TIMEOUT_S)
+    except ActionBusy as e:
+        return jsonify({"error": str(e), "running": e.run.id, "running_action": e.run.action}), 409
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    marker = _lh_marker(cluster)
+    return jsonify(dict(run.to_dict(), target=_lhm.target(marker) if marker else _lhm.DEFAULT_VALUE)), 201
+
+
+class LonghornRebuildGuard:
+    """Le fil qui termine un rétablissement en attente. `tick()` : un
+    passage sur les clusters qui ont un marqueur ; tout est injectable pour
+    les tests. Lecture seule (kubeconfig de la console) tant que les
+    conditions ne sont pas réunies ; puis l'action suivie `rebuild-restore`,
+    auteur console, qui reprend le verrou du cluster. La garde ne touche
+    jamais au marqueur elle-même (revue I2) : même un marqueur périmé
+    (réglage déjà rétabli) est effacé par cette action, sous le verrou.
+    Un échec n'est pas relancé à chaque tour : attente doublée. Un cluster
+    occupé par une commande de l'hôte (étape `lock` « skipped ») : nouvel
+    essai plus tard, sans échec compté ni avertissement."""
+
+    _RUNNING = ("running", "pending", "queued", "starting")
+
+    def __init__(self, enabled=_lh_auto_enabled, probe=None, launch=None, clock=time.monotonic,
+                 clusters=None, busy=None, marker=None):
+        self._enabled, self._clock = enabled, clock
+        self._busy = busy or _lh_busy
+        self._probe = probe or self._probe_cluster
+        self._launch = launch or (lambda c: _lh_start_restore(c, LH_RESTORE_AUTO_TIMEOUT_S, auto=True))
+        self._marker = marker or _lh_marker
+        self._clusters = clusters or (lambda: [c.get("name") for c in load_config_ro().get("clusters", [])
+                                               if c.get("name")])
+        self.runs = {}
+        self.backoff = {}
+        self._stop = threading.Event()
+        self._thread = None
+
+    @staticmethod
+    def _started(text):
+        """Horodatages `startedAt` des conteneurs `longhorn-manager` des
+        pods prêts, lus dans la sortie jsonpath de _probe_cluster (une ligne
+        par pod : « <Ready> <startedAt> »)."""
+        out = []
+        for line in (text or "").splitlines():
+            parts = line.split()
+            if len(parts) == 2 and parts[0] == "True":
+                out.append(parts[1])
+        return out
+
+    @classmethod
+    def _probe_cluster(cls, cluster):
+        """{"ready": bool, "value": str|None, "started": [startedAt]}, ou
+        None (injoignable)."""
+        kc = _cluster_kubeconfig_path(cluster, purpose="longhorn-rebuild-guard", missing_ok=True)
+        if not kc or _cluster_reachable(kc) is False:
+            return None
+        base = ["kubectl", "--kubeconfig", kc, "--request-timeout=20s", "-n", "longhorn-system", "get"]
+        pods_jp = ('jsonpath={range .items[*]}{.status.conditions[?(@.type=="Ready")].status}{" "}'
+                   '{.status.containerStatuses[?(@.name=="longhorn-manager")].state.running.startedAt}'
+                   '{"\\n"}{end}')
+        try:
+            ds = _kubectl_run(base + ["daemonset", "longhorn-manager", "-o", "jsonpath={.status.numberReady}"],
+                              capture_output=True, text=True, timeout=30)
+            st = _kubectl_run(base + ["settings.longhorn.io", _lhm.SETTING, "-o", "jsonpath={.value}"],
+                              capture_output=True, text=True, timeout=30)
+            pods = _kubectl_run(base + ["pods", "-l", "app=longhorn-manager", "-o", pods_jp],
+                                capture_output=True, text=True, timeout=30)
+        except (subprocess.TimeoutExpired, OSError) as e:
+            log_watch.info("longhorn rebuild guard: %s not read (%s)", cluster, type(e).__name__)
+            return None
+        ready = ds.returncode == 0 and ds.stdout.strip().isdigit() and int(ds.stdout.strip()) >= 1
+        value = st.stdout.strip() if st.returncode == 0 and st.stdout.strip() else None
+        started = cls._started(pods.stdout) if pods.returncode == 0 else []
+        return {"ready": ready and value is not None, "value": value, "started": started}
+
+    @staticmethod
+    def _skipped_busy(run):
+        """Vrai si l'action a rendu la main sans rien faire : verrou du
+        cluster tenu (étape `lock` « skipped », --if-free)."""
+        return any(e.get("type") == "step" and e.get("step_id") == "lock" and e.get("status") == "skipped"
+                   for e in list(getattr(run, "events", None) or ()) if isinstance(e, dict))
+
+    def _settle(self, cluster):
+        run = self.runs.get(cluster)
+        if run is None or getattr(run, "status", None) in self._RUNNING:
+            return run is None
+        self.runs.pop(cluster, None)
+        if run.status == "done" and self._skipped_busy(run):
+            # une commande de l'hôte tient le cluster : plus tard, sans bruit
+            self.backoff[cluster] = {"failures": int((self.backoff.get(cluster) or {}).get("failures") or 0),
+                                     "next_at": self._clock() + LH_GUARD_BACKOFF_S, "busy": True}
+            log_watch.info("longhorn rebuild guard: %s held by a shutdown or startup, next try in %d s",
+                           cluster, LH_GUARD_BACKOFF_S)
+        elif run.status == "done":
+            self.backoff.pop(cluster, None)
+        else:
+            failures = int((self.backoff.get(cluster) or {}).get("failures") or 0) + 1
+            delay = min(LH_GUARD_BACKOFF_S * 2 ** (failures - 1), LH_GUARD_BACKOFF_MAX_S)
+            self.backoff[cluster] = {"failures": failures, "next_at": self._clock() + delay}
+            log_watch.warning("longhorn rebuild guard on %s failed (%d), next try in %d s",
+                              cluster, failures, delay)
+        return True
+
+    def tick(self):
+        """Rend [(cluster, "restore")] pour chaque action lancée. Conditions,
+        toutes : marqueur d'arrêt en attente, pas d'attente en cours, rien
+        qui tienne le cluster dans la console, Longhorn prêt, et le cluster
+        redémarré depuis le marqueur (revue I1 : jamais juste après un arrêt
+        dont le dernier nœud s'éteint encore)."""
+        if not self._enabled():
+            return []
+        done = []
+        for cluster in self._clusters():
+            if self._stop.is_set():
+                break
+            if not self._settle(cluster):
+                continue
+            marker = self._marker(cluster)
+            if marker is None or not marker.get("set_maintenance", True):
+                continue                    # rien en attente (ou 0 voulu avant l'arrêt)
+            wait = self.backoff.get(cluster)
+            if wait and self._clock() < wait["next_at"]:
+                continue
+            if self._busy(cluster):
+                continue                    # arrêt, démarrage ou rétablissement en cours
+            probe = self._probe(cluster)
+            if not probe or not probe.get("ready"):
+                continue                    # Longhorn pas encore prêt : au tour suivant
+            if not _lhm.restarted_after(marker, probe.get("started")):
+                continue                    # pas redémarré depuis l'arrêt : une personne décide
+            if self._busy(cluster):         # geste démarré pendant la lecture
+                continue
+            if not self._enabled():         # coupé pendant la lecture
+                break
+            try:
+                with app.app_context():
+                    run = self._launch(cluster)
+            except ActionBusy:
+                continue
+            except ValueError as e:         # cluster retiré entre-temps
+                log_watch.info("longhorn rebuild guard: %s skipped (%s)", cluster, e)
+                continue
+            if run is not None:
+                if hasattr(run, "status"):
+                    self.runs[cluster] = run
+                log_watch.info("longhorn rebuild guard: restoring replica rebuild on %s (action %s)",
+                               cluster, getattr(run, "id", "?"))
+                done.append((cluster, "restore"))
+        return done
+
+    def _loop(self):
+        if self._stop.wait(LH_GUARD_START_S):
+            return
+        while True:
+            try:
+                self.tick()
+            except Exception as e:           # noqa: BLE001 : le fil ne meurt pas
+                log_watch.warning("longhorn rebuild guard: %s", type(e).__name__)
+            if self._stop.wait(LH_GUARD_POLL_S):
+                return
+
+    def start(self):
+        self._thread = threading.Thread(target=self._loop, daemon=True, name="longhorn-rebuild-guard")
+        self._thread.start()
+        return self._thread
+
+    def stop(self, timeout=10):
+        self._stop.set()
+        if self._thread is not None and self._thread is not threading.current_thread():
+            self._thread.join(timeout)
+
+
+LH_REBUILD_GUARD = None
+
+
+def _start_longhorn_rebuild_guard():
+    """Lancé depuis le point d'entrée, jamais à l'import."""
+    global LH_REBUILD_GUARD
+    if LH_REBUILD_GUARD is None:
+        LH_REBUILD_GUARD = LonghornRebuildGuard()
+        LH_REBUILD_GUARD.start()
+    return LH_REBUILD_GUARD
 
 
 # ---------------------------------------------------------------------------
@@ -42900,6 +43246,10 @@ if __name__ == "__main__":
         _start_capi_shim_guard()                 # 2.11.0 (point 330 B) : ingress-expose reposé ou retiré
     except Exception as _e:                      # noqa: BLE001
         log.warning("capi shim guard startup failed: %s", _e)
+    try:
+        _start_longhorn_rebuild_guard()          # 2.11.1 : rétablissement Longhorn laissé par un arrêt
+    except Exception as _e:                      # noqa: BLE001
+        log.warning("longhorn rebuild guard startup failed: %s", _e)
     try:
         _tf_decl_startup_audit()
     except Exception as _e:                      # noqa: BLE001

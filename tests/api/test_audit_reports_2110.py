@@ -197,7 +197,14 @@ def test_fixtures_are_real_to_dict_documents(fake):
     ({k: True for k in ar.KINDS}, set()),
     (dict({k: True for k in ar.KINDS}, Node=False), {"NODE-OVERCOMMIT"}),
     (dict({k: True for k in ar.KINDS}, NetworkAttachmentDefinition=False), {"NAD-CONTAINER-IF"}),
-    ({k: False for k in ar.KINDS}, set(ar.VM_RULES) | {"MIGRATION-BANDWIDTH", "NAD-CONTAINER-IF"}),
+    ({k: False for k in ar.KINDS}, set(ar.VM_RULES) | {"MIGRATION-BANDWIDTH", "NAD-CONTAINER-IF",
+                                                       "MIGRATION-NETWORK"}),
+    # 2.11.1 : règles de harvester-reports 0.3.0 (relu dans la roue publiée)
+    (dict({k: True for k in ar.KINDS}, VirtualMachineInstance=False),
+     {"AGENT-MISSING", "NODE-OVERCOMMIT", "WIN-VBS-NESTED", "WIN-SHUTDOWN-GRACE"}),
+    (dict({k: True for k in ar.KINDS}, KubeVirt=False), {"MIGRATION-BANDWIDTH", "WIN-VBS-NESTED"}),
+    (dict({k: True for k in ar.KINDS}, Setting=False),
+     {"NODE-OVERCOMMIT", "MIGRATION-BANDWIDTH", "WIN-RESERVED-MEMORY", "MIGRATION-NETWORK"}),
 ])
 def test_not_evaluable(can, missing):
     assert set(ar.not_evaluable(can)) == missing | set(ar.METRIC_RULES)
@@ -536,6 +543,43 @@ def test_contract_exceptions_and_missing_kubeconfig(real_lib, tmp_path):
         real_lib.audit(kubeconfig=str(tmp_path / "gone"), cluster_name="x")
     d = ar.audit_cluster("x", kubeconfig=str(tmp_path / "gone"))
     assert d["errors"][0]["code"] == "kubeconfig_unavailable"
+
+
+@pytest.mark.real_library
+def test_contract_every_rule_has_its_kinds(real_lib):
+    """2.11.1 : chaque règle de la roue épinglée dépend au moins de la liste
+    des VMs (ou des métriques) : une règle ajoutée par une nouvelle version
+    sans place dans KIND_RULES serait dite évaluable alors qu'aucune VM n'a
+    pu être lue."""
+    from harvester_reports.api import rules_catalog
+    ids = {r["id"] for r in rules_catalog()}
+    assert len(ids) == 27
+    covered = set(ar.KIND_RULES["VirtualMachine"]) | {"MIGRATION-BANDWIDTH", "NAD-CONTAINER-IF",
+                                                      "MIGRATION-NETWORK"} | set(ar.METRIC_RULES)
+    assert ids == covered
+    assert set(ar.not_evaluable({k: False for k in ar.KINDS})) == ids
+    assert set(ar.KINDS) == set(__import__("harvester_reports.sources.live", fromlist=["RESOURCES"]).RESOURCES)
+
+
+@pytest.mark.real_library
+def test_contract_reports_of_the_previous_version_still_load(real_lib):
+    """Un rapport rangé par la 2.11.0 se relit et se rend avec la roue
+    épinglée. `v020.to_dict.json` : sortie réelle de harvester-reports 0.2.0
+    (roue publiée, somme a6e979b1...), audit d'un paquet de support minimal
+    (2 VMs), générée le 01/12/2026 ; alpha et beta : fixtures de la 2.11.0."""
+    old = json.loads((FIX / "v020.to_dict.json").read_text())
+    assert old["tool_version"] == "0.2.0" and old["schema_version"] == 1 and len(old["rules"]) == 18
+    again = real_lib.AuditResult.from_dict(old).to_dict()
+    assert [c["name"] for c in again["clusters"]] == ["legacy020"]
+    assert len(again["clusters"][0]["findings"]) == len(old["clusters"][0]["findings"])
+    docs = [old] + [json.loads((FIX / f"{n}.to_dict.json").read_text()) for n in ("alpha", "beta")]
+    res = ar.combine([d["clusters"][0] for d in docs])
+    files = ar.render(res)
+    for name in ("legacy020", "alpha", "beta"):
+        assert name in files["report.html"]
+    assert files["findings.csv"].splitlines()[0].startswith("cluster")
+    s = ar.summary(old)
+    assert s["tool_version"] == "0.2.0" and s["total"]["vms"] == 2
 
 
 @pytest.mark.real_library

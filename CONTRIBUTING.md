@@ -38,7 +38,7 @@ wheel is pinned (version and sha256) in `scripts/embedded-providers.env`:
 ```sh
 make vendor-reports      # download the GitHub release wheel into web/vendor/, checksum verified
 # or, with a wheel built in a local harvester-reports checkout (still verified):
-HARVESTER_REPORTS_WHEEL=../harvester-reports/dist/harvester_reports-0.2.0-py3-none-any.whl make vendor-reports
+HARVESTER_REPORTS_WHEEL=../harvester-reports/dist/harvester_reports-0.3.0-py3-none-any.whl make vendor-reports
 # optional, to install it instead of reading it from web/vendor/:
 pip install --no-index --find-links web/vendor --no-deps --require-hashes -r web/requirements-embedded.txt
 ```

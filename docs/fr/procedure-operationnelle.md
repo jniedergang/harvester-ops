@@ -26,7 +26,7 @@ L'outillage garantit ces invariants en séquençant les opérations et en vérif
 | 1 | Snapshot etcd | `etcdctl snapshot save` sur un CP | Assurance disaster-recovery |
 | 2 | Arrêt VMs | Patch chaque `VirtualMachine` avec `spec.runStrategy: Halted` | Déclenche un ACPI shutdown du guest |
 | 3 | Attente VMIs disparues | Polling jusqu'à plus de `VirtualMachineInstance` | Confirme que les guests sont OFF |
-| 4 | Mode maintenance Longhorn | `concurrent-replica-rebuild-per-node-limit=0`, attente `volumes.status.state == detached` | Évite des rebuilds inutiles |
+| 4 | Mode maintenance Longhorn | Valeur de `concurrent-replica-rebuild-per-node-limit` gardée, mise à `0`, attente `volumes.status.state == detached` | Évite des rebuilds inutiles |
 | 5 | Cordon des nodes | `kubectl cordon` sur chaque node | Empêche le re-scheduling pendant l'extinction |
 | 6 | Extinction des workers | `ssh <worker> 'sudo shutdown -h +0'` | Les workers n'ont pas de quorum |
 | 7 | Extinction du control-plane | Idem, ordre inverse des hostnames, délai `--node-shutdown-delay` entre chaque | Le dernier CP éteint garde l'etcd le plus récent |
@@ -44,8 +44,73 @@ L'outillage garantit ces invariants en séquençant les opérations et en vérif
 | 1 | Démarrage du premier CP | L'opérateur allume **le dernier CP éteint** via iLO/iDRAC/IPMI. Le script attend `/readyz` sur l'API |
 | 2 | Démarrage des autres nodes | Autres CPs puis workers, un par un |
 | 3 | Attente Nodes Ready | Polling jusqu'à ce que tous les nodes reportent `Ready` |
-| 4 | Restauration | Réactivation du rebuild Longhorn, `uncordon` de tous les nodes |
+| 4 | Restauration | Attente de Longhorn (fenêtre bornée), remise de la valeur gardée, `uncordon` de tous les nodes |
 | 5 | Redémarrage des VMs | Tous les VMs en `runStrategy: Halted` repassent à `Always` |
+
+### Reconstruction des répliques Longhorn après un démarrage à froid (2.11.1)
+
+L'arrêt met `concurrent-replica-rebuild-per-node-limit` à `0`. Il garde
+d'abord la valeur en place dans un marqueur du répertoire d'état
+(`/var/lib/harvester-ops/longhorn-maintenance/<cluster>.json`, mode 0600).
+Le démarrage remet cette valeur, ou `5` si elle est inconnue. Seul un entier
+positif, ou une valeur par moteur comme `{"v1":"3","v2":"3"}` dont `v1`
+n'est pas `0`, est gardé ; tout le reste compte comme inconnu. Un démarrage
+qui trouve `0` sans marqueur (arrêt fait par la 2.11.0 ou avant) remet
+aussi `5`.
+
+Après un démarrage à froid, Longhorn peut mettre 20 minutes ou plus à
+accepter le changement (son webhook répond tard). L'étape 4 du démarrage
+l'attend : elle vérifie que `longhorn-manager` est prêt, que le réglage se
+lit, puis le modifie et le relit (une relecture par moteur comme
+`{"v1":"5","v2":"5"}` après avoir posé `5` compte comme faite). La fenêtre
+est bornée :
+`--longhorn-timeout <secondes>`, sinon `longhorn.restore_timeout` dans
+`config.yaml`, sinon 1200 secondes. Chaque vérification s'affiche comme une
+étape de progression.
+
+Si Longhorn n'est toujours pas prêt à la fin de la fenêtre, le démarrage
+finit sur un avertissement et le marqueur reste. Le rétablissement se
+termine alors :
+
+- par la console, d'elle-même, quand tout ceci est vrai : Longhorn est
+  prêt ; le cluster a redémarré depuis la pose du marqueur (chaque
+  conteneur `longhorn-manager` prêt a démarré après lui ; jamais juste
+  après un arrêt dont le dernier nœud s'éteint encore, et la comparaison
+  porte sur les horloges de l'hôte et des nœuds, à garder à l'heure) ;
+  aucun arrêt, démarrage ou rétablissement ne tourne dans la console. Elle
+  lance l'action suivie `rebuild-restore` (auteur `console`, visible dans
+  Activité), qui prend le verrou du cluster. La console empaquetée ne voit
+  pas le verrou d'une commande lancée sur l'hôte (son conteneur a son
+  propre espace de processus) : verrou tenu, l'action ne fait rien (étape
+  `lock` sautée, sans échec) et la console réessaie dix minutes plus tard.
+  Un marqueur dont le réglage a déjà été remis par quelqu'un est effacé par
+  la même action. Interrupteur, relu à chaque passage :
+  `longhorn: {auto_restore_rebuild: false}` dans `config.yaml` ;
+- par un administrateur, avec **Réactiver la reconstruction des répliques**
+  dans la vue d'ensemble du cluster ;
+- en ligne de commande : `harvester-startup.sh --cluster <nom> --restore-only`
+  (ni allumage, ni uncordon, ni redémarrage de VM, ni question ; prend le
+  verrou du cluster comme un arrêt ou un démarrage ; avec `--if-free`, ne
+  fait rien et sort en 0 si le verrou est tenu).
+
+La vue d'ensemble du cluster et sa ligne dans le menu des hôtes disent quand
+la reconstruction est désactivée. Une valeur `0` posée par quelqu'un d'autre
+(sans marqueur) est aussi dite, mais jamais changée par la console d'elle-même.
+Le marqueur suit son cluster : effacé avec lui, déplacé quand il est renommé.
+
+Quand l'arrêt ou le démarrage est lancé par root sur l'hôte, il se relance
+d'abord sous le compte `harvester-ops` (voir plus bas) : le marqueur, le
+verrou du cluster et le journal sont créés par ce compte, comme quand la
+console lance la séquence. Ils ne sont pas non plus ouverts par leur
+chemin : un lien, un tube ou un lien physique trouvé à leur place est
+remplacé, jamais suivi (2.11.1), une défense en profondeur si un script
+tournait un jour en root sans la relance.
+
+```yaml
+longhorn:
+  restore_timeout: 1200         # secondes d'attente de Longhorn au démarrage
+  auto_restore_rebuild: true    # la console termine un rétablissement en attente
+```
 
 ## 4. Exécution
 
@@ -54,6 +119,26 @@ L'outillage garantit ces invariants en séquençant les opérations et en vérif
 > tourne déjà ; les scripts font de même par un verrou posé à côté de leurs
 > journaux, si bien que la ligne de commande et la console se voient. Les
 > simulations ne sont jamais bloquées.
+
+> **Lancés avec `sudo`, les outils travaillent en `harvester-ops` (2.11.1).**
+> Lancés par root, `harvester-shutdown.sh`, `harvester-startup.sh`,
+> `harvester-status.sh` et les autres outils qui lisent des déclarations se
+> relancent sous le compte de la console avant toute lecture : les
+> déclarations sont écrites par ce compte, et un kubeconfig ou un réglage
+> SSH peut demander l'exécution d'une commande. Ils n'utilisent que ce que
+> la console peut lire (`config.yaml`, les kubeconfigs et clés de la
+> console) ; un fichier lisible par root seul doit être donné au groupe
+> `harvester-ops`. L'agent SSH de root, ses clés SSH par défaut, son
+> `TMPDIR` et les variables d'environnement (`DRY_RUN`, `VERBOSE`,
+> `KUBECONFIG`) ne sont pas transmis : passer par les options (`DRY_RUN`
+> posé sans `--dry-run` arrête le script, code 2). Les chemins
+> relatifs donnés aux options de fichier (`--config`, `--spec`...) sont
+> rendus absolus avant la relance. Code de sortie 77 : le compte
+> `harvester-ops` n'existe pas sur cet hôte, ou le changement de compte n'a
+> pas pu aller au bout. Les questions lisent l'entrée standard quand c'est
+> un terminal ; sans question à poser (`--yes`, pas de `--interactive`), le
+> script lit `/dev/null`. Ctrl-C atteint l'outil ; Ctrl-Z est ignoré. Poser
+> `Defaults use_pty` dans le sudoers (voir le guide d'installation).
 
 ### Recommandé : mode interactif
 

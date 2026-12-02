@@ -177,6 +177,16 @@
     }).join('')}</div>`;
   }
 
+  // 2.11.1 : reconstruction des répliques Longhorn coupée sur ce cluster
+  // (laissée par un arrêt, ou posée à 0 par quelqu'un), vers la vue d'ensemble
+  function rebuildBadge(h) {
+    if (h.kind !== 'harvester' || !h.rebuild) return '';
+    const tip = h.rebuild.code === 'maintenance-left'
+      ? tr('lhr.badgeLeftTip', { name: h.name }) : tr('lhr.badgeDisabledTip', { name: h.name });
+    return `<a class="hnav-lh-badge tip" data-lh-badge="${esc(h.name)}" href="${esc(subHref(h.kind, h.name, 'overview'))}"
+       title="${esc(tip)}" data-tip="${esc(tip)}" aria-label="${esc(tip)}">${icon('warn', 13)}</a>`;
+  }
+
   function hostRow(h, open) {
     const st = h.state || 'unknown';
     const count = typeof h.vm_count === 'number' ? String(h.vm_count) : '';
@@ -188,6 +198,7 @@
            title="${esc(hostTip(h))}"${open ? ' aria-current="true"' : ''}>${esc(h.name)}</a>
         ${h.kind === 'harvester' ? `<a class="rp-menu-badge hnav-dr-badge tip" data-rp-badge="host" data-rp-host="${esc(h.name)}"
            href="${esc(subHref(h.kind, h.name, 'dr'))}" hidden></a>` : ''}
+        ${rebuildBadge(h)}
         <span class="hnav-count sidebar-label" title="${esc(countTip)}">${esc(count)}</span>
         <button type="button" class="hnav-star sidebar-label${h.favorite ? ' on' : ''}" data-star="${esc(keyOf(h))}"
                 aria-pressed="${h.favorite ? 'true' : 'false'}" title="${esc(starTip)}" aria-label="${esc(starTip)}">${icon('star', 13)}</button>

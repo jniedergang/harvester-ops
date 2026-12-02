@@ -39,8 +39,69 @@ KUBECONFIG_PATH=""
 SSH_USER="rancher"
 SSH_KEY=""
 SSH_PORT="22"
-SSH_OPTS=""
+declare -a SSH_OPTS=()        # 2.11.1 : tableau, jamais développé sans guillemets
 declare -a CLUSTER_NODES=()    # "hostname|ip|role"
+
+# -----------------------------------------------------------------------------
+# 2.11.1 : lancé par root, l'outil se relance sous le compte de la console
+# -----------------------------------------------------------------------------
+# Les déclarations (<état>/clusters.d, kubeconfigs et clés rangés par la
+# console, réglages SSH) sont écrites par le compte `harvester-ops`. Lues par
+# root, elles lui feraient exécuter ce que ce compte veut (plugin `exec` d'un
+# kubeconfig, option SSH). Même règle que harvester-secrets (2.9.0) :
+# bin/lib/root_drop.py relance le script dans un fils passé à ce compte
+# (groupes, gid, uid vérifiés), environnement minimal, sans terminal de
+# contrôle ; le parent root attend et relaie Ctrl-C. Appelé par chaque
+# script juste après `source common.sh`, avant toute lecture.
+#   hops_drop_root "$0" "$@"
+# Le fils reçoit /dev/null en entrée quand l'outil ne posera pas de question
+# (entrée qui n'est pas un terminal, --yes, mode non interactif) ; --config
+# relatif est rendu absolu avant la relance. Python lancé en mode isolé
+# (-I : ni PYTHON*, ni site utilisateur de root, ni répertoire courant).
+#   HOPS_PROMPTS_BY_DEFAULT=1 : le script interroge sans --interactive
+_hops_is_root() {
+    [[ "${EUID:-}" == "0" ]] || [[ "$(id -u 2>/dev/null)" == "0" ]]
+}
+
+# 0 si l'outil relancé peut avoir à lire une réponse au clavier
+_hops_may_prompt() {
+    [[ -t 0 ]] || return 1
+    local a ask="${HOPS_PROMPTS_BY_DEFAULT:-0}"
+    for a in "$@"; do
+        case "$a" in
+            --) break ;;
+            --yes|-y) return 1 ;;
+            --restore-only) return 1 ;;  # startup : rétablissement seul, sans question
+            --interactive|-i) ask=1 ;;
+        esac
+    done
+    [[ "$ask" == "1" ]]
+}
+
+hops_drop_root() {
+    local script="$1"; shift
+    _hops_is_root || return 0
+    if ! command -v python3 >/dev/null 2>&1; then
+        echo "harvester-ops: python3 is required to run this tool as root (it re-runs as harvester-ops)" >&2
+        exit 77
+    fi
+    script="$(readlink -f -- "$script")" || exit 77
+    # l'environnement de root n'est pas transmis : DRY_RUN=1 perdu ferait
+    # d'une simulation demandée un vrai arrêt
+    if [[ "${DRY_RUN:-0}" != "0" ]]; then
+        local a dry=0
+        for a in "$@"; do
+            case "$a" in --) break ;; --dry-run|-n) dry=1 ;; esac
+        done
+        if [[ "$dry" != "1" ]]; then
+            echo "harvester-ops: DRY_RUN is not passed on to a tool run as root (it re-runs as harvester-ops): use --dry-run" >&2
+            exit 2
+        fi
+    fi
+    local -a opts=(--path-opt --config)
+    _hops_may_prompt "$@" || opts+=(--stdin-null)
+    exec python3 -I "$_HOPS_LIB_DIR/root_drop.py" exec "${opts[@]}" -- "${BASH:-/bin/bash}" "$script" "$@"
+}
 
 # -----------------------------------------------------------------------------
 # Un seul arrêt ou démarrage à la fois par cluster
@@ -50,32 +111,112 @@ declare -a CLUSTER_NODES=()    # "hostname|ip|role"
 # le répertoire est partagé entre l'hôte et le conteneur du service, donc un
 # arrêt lancé en CLI et un démarrage lancé depuis la console se voient.
 # Une simulation (--dry-run) ne touche à rien et ne prend pas le verrou.
+# 2.11.1 : ce répertoire appartient au compte de la console. Root (la ligne
+# de commande sur l'hôte) ne l'ouvre plus par son chemin, qui suivrait un
+# lien posé là : le verrou est ouvert par _hops_open_file (lien, tube ou lien
+# physique remplacés par un fichier neuf), sa note écrite et relue par son
+# descripteur.
+#   acquire_cluster_lock <action> [if-free]
+# `if-free` : cluster occupé -> étape `lock` « skipped » et retour 3, sans
+# erreur (la garde de la console réessaiera plus tard) ; sinon sortie 3.
 acquire_cluster_lock() {
-    local action="${1:-action}"
+    local action="${1:-action}" mode="${2:-}"
     [[ "$DRY_RUN" == "1" ]] && return 0
     command -v flock >/dev/null 2>&1 || { log_warn "flock absent : pas de verrou de cluster"; return 0; }
-    local lock="$HARVESTER_OPS_LOG_DIR/.lock-${CLUSTER_NAME:-default}"
-    exec 9>>"$lock" || { log_warn "verrou $lock inaccessible"; return 0; }
+    local name=".lock-${CLUSTER_NAME:-default}"
+    local lock="$HARVESTER_OPS_LOG_DIR/$name"
+    if ! _hops_open_file lock "$HARVESTER_OPS_LOG_DIR" "$name" || ! exec 9<"$_HOPS_OPEN_PATH"; then
+        _hops_close_file
+        log_warn "verrou $lock inaccessible"
+        return 0
+    fi
     if ! flock -n 9; then
-        log_error "Un arrêt ou un démarrage tourne déjà sur '$CLUSTER_NAME' : $(cat "$lock" 2>/dev/null)"
+        _hops_file_cmd show
+        local note="$REPLY"
+        _hops_close_file
+        exec 9<&-
+        if [[ "$mode" == "if-free" ]]; then
+            log_info "Un arrêt ou un démarrage tient '$CLUSTER_NAME' ($note) : rien fait, nouvel essai plus tard"
+            emit_event "lock" "skipped" "cluster busy: another shutdown or startup holds the lock of $CLUSTER_NAME"
+            return 3
+        fi
+        log_error "Un arrêt ou un démarrage tourne déjà sur '$CLUSTER_NAME' : $note"
         log_error "A shutdown or startup is already running on '$CLUSTER_NAME'."
         emit_event "lock" "error" "another shutdown or startup is running on $CLUSTER_NAME"
         exit 3
     fi
-    printf '%s pid %s since %s\n' "$action" "$$" "$(date '+%F %T')" > "$lock"
+    _hops_file_cmd note "$action pid $$ since $(date '+%F %T')"
+    _hops_close_file
+    return 0
+}
+
+# 2.11.1 : un fichier du répertoire des journaux (au compte de la console)
+# ouvert sans suivre de lien. Bash ne sait pas le faire : bin/lib/cli_files.py
+# ouvre le fichier par safe_fs et le garde ouvert ; le shell le rouvre par
+# /proc/<pid>/fd/<n>, qui désigne le fichier déjà ouvert sans relire aucun
+# nom du répertoire. Pose _HOPS_OPEN_PATH (ce chemin) et _HOPS_OPEN_NAME
+# (nom du journal créé) ; rend 1 en cas d'échec. Fermer par _hops_close_file.
+#   _hops_open_file lock <répertoire> <nom>
+#   _hops_open_file log <répertoire> <epoch> <suffixe>
+_HOPS_OPEN_PID="" _HOPS_OPEN_IN="" _HOPS_OPEN_OUT=""
+_hops_open_file() {
+    _HOPS_OPEN_PATH="" _HOPS_OPEN_NAME=""
+    command -v python3 >/dev/null 2>&1 || return 1
+    coproc _HOPS_OPENER { exec python3 "$_HOPS_LIB_DIR/cli_files.py" "$@" 2>/dev/null; }
+    _HOPS_OPEN_PID="$_HOPS_OPENER_PID"
+    exec {_HOPS_OPEN_OUT}<&"${_HOPS_OPENER[0]}" {_HOPS_OPEN_IN}>&"${_HOPS_OPENER[1]}"
+    exec {_HOPS_OPENER[0]}<&- {_HOPS_OPENER[1]}>&-
+    local pid="" fdn="" name=""
+    read -r -t 30 pid fdn name <&"$_HOPS_OPEN_OUT" || true
+    [[ "$pid" =~ ^[0-9]+$ && "$fdn" =~ ^[0-9]+$ ]] || return 1
+    _HOPS_OPEN_PATH="/proc/$pid/fd/$fdn"
+    _HOPS_OPEN_NAME="$name"
+    return 0
+}
+
+# Commande à l'aide ouverte (`note TEXTE`, `show`) ; réponse dans REPLY.
+_hops_file_cmd() {
+    REPLY=""
+    [[ -n "$_HOPS_OPEN_IN" ]] || return 1
+    printf '%s\n' "$*" >&"$_HOPS_OPEN_IN" 2>/dev/null || return 1
+    read -r -t 10 REPLY <&"$_HOPS_OPEN_OUT" || true
+    return 0
+}
+
+_hops_close_file() {
+    [[ -n "$_HOPS_OPEN_IN" ]] && exec {_HOPS_OPEN_IN}>&-
+    [[ -n "$_HOPS_OPEN_OUT" ]] && exec {_HOPS_OPEN_OUT}<&-
+    [[ -n "$_HOPS_OPEN_PID" ]] && { wait "$_HOPS_OPEN_PID" 2>/dev/null || true; }
+    _HOPS_OPEN_PID="" _HOPS_OPEN_IN="" _HOPS_OPEN_OUT="" _HOPS_OPEN_PATH=""
+    return 0
 }
 
 # -----------------------------------------------------------------------------
 # Logging
 # -----------------------------------------------------------------------------
 _log_file=""
+_log_fd=""
 
+# 2.11.1 : le journal est un fichier neuf (jamais un nom déjà pris, lien
+# compris), ouvert une fois par _hops_open_file puis écrit par son
+# descripteur : un lien posé plus tard à sa place n'est jamais suivi. Créé
+# par root, il reste à root et se lit par le groupe du répertoire (0640).
 init_logging() {
     local action="${1:-action}"
     mkdir -p "$HARVESTER_OPS_LOG_DIR" 2>/dev/null || HARVESTER_OPS_LOG_DIR="${TMPDIR:-/tmp}/harvester-ops"
     mkdir -p "$HARVESTER_OPS_LOG_DIR"
-    _log_file="$HARVESTER_OPS_LOG_DIR/$(date +%Y%m%d-%H%M%S)-${CLUSTER_NAME:-default}-${action}.log"
-    : > "$_log_file"
+    _log_file="" _log_fd=""
+    local fd=""
+    if _hops_open_file log "$HARVESTER_OPS_LOG_DIR" "$(date +%s)" "-${CLUSTER_NAME:-default}-${action}.log" \
+            && [[ -n "$_HOPS_OPEN_NAME" ]] && exec {fd}>>"$_HOPS_OPEN_PATH"; then
+        _log_fd="$fd"
+        _log_file="$HARVESTER_OPS_LOG_DIR/$_HOPS_OPEN_NAME"
+    fi
+    _hops_close_file
+    if [[ -z "$_log_fd" ]]; then
+        log_warn "Journal non créé dans $HARVESTER_OPS_LOG_DIR : sortie d'erreur seulement / log file not created"
+        return 0
+    fi
 
     # En-tête du journal. Depuis qu'il y a plusieurs clusters déclarés, un
     # extrait de log sorti de son fichier ne disait plus sur quoi il
@@ -91,13 +232,14 @@ init_logging() {
                "${version:+ v$version}" "$action" "${CLUSTER_NAME:-<none>}"
         # `date -Is` est une extension GNU : sur BSD/macOS elle échoue et
         # l'horodatage sortait vide. Le format explicite marche partout.
-        printf '# started=%s | host=%s | user=%s\n' \
-               "$(date +%Y-%m-%dT%H:%M:%S%z)" "$(hostname)" "${USER:-$(id -un)}"
+        printf '# started=%s | host=%s | user=%s%s\n' \
+               "$(date +%Y-%m-%dT%H:%M:%S%z)" "$(hostname)" "${USER:-$(id -un)}" \
+               "${HARVESTER_OPS_INVOKED_BY:+ (run as root by $HARVESTER_OPS_INVOKED_BY)}"
         # Basename seulement : identifie le kubeconfig utilisé sans étaler
         # l'arborescence de la machine dans un fichier destiné au support.
         printf '# kubeconfig=%s | config=%s\n' \
                "$(basename "${KUBECONFIG_PATH:-<none>}")" "$HARVESTER_OPS_CONFIG"
-    } >> "$_log_file"
+    } >&"$_log_fd"
 
     log_info "Log file: $_log_file"
 }
@@ -114,8 +256,8 @@ _log() {
     # (analyse des arguments) n'en portent simplement pas.
     [[ -n "$CLUSTER_NAME" ]] && tag="[$CLUSTER_NAME] "
     printf '%s%s [%s]%s %s%s\n' "$color" "$ts" "$level" "$C_RESET" "$tag" "$msg" >&2
-    if [[ -n "$_log_file" ]]; then
-        printf '%s [%s] %s%s\n' "$ts" "$level" "$tag" "$msg" >> "$_log_file"
+    if [[ -n "$_log_fd" ]]; then
+        printf '%s [%s] %s%s\n' "$ts" "$level" "$tag" "$msg" >&"$_log_fd"
     fi
     return 0
 }
@@ -132,8 +274,8 @@ log_debug()   { if [[ "$VERBOSE" == "1" ]]; then _log "DEBUG" "$C_DIM" "$@"; fi;
 emit_event() {
     local step_id="$1" status="$2" msg="${3:-}"
     printf 'STEP_EVENT|%s|%s|%s\n' "$step_id" "$status" "$msg" >&2
-    if [[ -n "$_log_file" ]]; then
-        printf 'STEP_EVENT|%s|%s|%s\n' "$step_id" "$status" "$msg" >> "$_log_file"
+    if [[ -n "$_log_fd" ]]; then
+        printf 'STEP_EVENT|%s|%s|%s\n' "$step_id" "$status" "$msg" >&"$_log_fd"
     fi
     return 0
 }
@@ -155,7 +297,7 @@ confirm() {
     local reply
     while true; do
         printf '%s%s [y/N]:%s ' "$C_YELLOW$C_BOLD" "$prompt" "$C_RESET" >&2
-        read -r reply </dev/tty || return 1
+        _hops_read_tty reply || return 1
         case "$reply" in
             [yY]|[yY][eE][sS]) return 0 ;;
             ""|[nN]|[nN][oO]) return 1 ;;
@@ -164,12 +306,20 @@ confirm() {
     done
 }
 
+# 2.11.1 : relancé sous le compte de la console par root, le script n'a plus
+# de terminal de contrôle (/dev/tty) ; il lit alors sa propre entrée si
+# c'est un terminal.
+_hops_read_tty() {
+    { read -r "$1" </dev/tty; } 2>/dev/null && return 0
+    [[ -t 0 ]] && read -r "$1"
+}
+
 # Pause in interactive mode between steps
 interactive_pause() {
     [[ "$INTERACTIVE" != "1" ]] && return 0
     local msg="${1:-Appuyez sur Entrée pour continuer / Press Enter to continue}"
     printf '%s>>> %s%s\n' "$C_CYAN" "$msg" "$C_RESET" >&2
-    read -r _ </dev/tty || true
+    _hops_read_tty _ || true
 }
 
 # -----------------------------------------------------------------------------
@@ -350,11 +500,31 @@ load_cluster() {
     CLUSTER_NAME="$name"
     _secret_field KUBECONFIG_PATH "$(yq -r "$q | .kubeconfig" "$f")" || return 1
     SSH_USER=$(yq -r "$q | .ssh.user // \"rancher\"" "$f")
-    _secret_field SSH_KEY "$(yq -r "$q | .ssh.key // \"\"" "$f")" || return 1
+    local raw_key
+    raw_key=$(yq -r "$q | .ssh.key // \"\"" "$f")
+    if [[ "$raw_key" == -* ]]; then
+        log_error "Clé SSH invalide / invalid SSH key path for $name"
+        return 1
+    fi
+    _secret_field SSH_KEY "$raw_key" || return 1
     SSH_PORT=$(yq -r "$q | .ssh.port // 22" "$f")
-
-    SSH_OPTS="-o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 -p $SSH_PORT"
-    [[ -n "$SSH_KEY" && "$SSH_KEY" != "null" ]] && SSH_OPTS="$SSH_OPTS -i $SSH_KEY"
+    # 2.11.1 : réglages SSH validés, options en tableau (jamais une option
+    # glissée dans un port, une clé ou un utilisateur)
+    if [[ ! "$SSH_PORT" =~ ^[0-9]{1,5}$ ]] || (( 10#$SSH_PORT < 1 || 10#$SSH_PORT > 65535 )); then
+        log_error "Port SSH invalide / invalid SSH port for $name (1-65535)"
+        return 1
+    fi
+    if [[ ! "$SSH_USER" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}$ ]]; then
+        log_error "Utilisateur SSH invalide / invalid SSH user for $name"
+        return 1
+    fi
+    [[ "$SSH_KEY" == "null" ]] && SSH_KEY=""
+    if [[ -n "$SSH_KEY" && ( "$SSH_KEY" == -* || "$SSH_KEY" == *$'\n'* ) ]]; then
+        log_error "Clé SSH invalide / invalid SSH key path for $name"
+        return 1
+    fi
+    SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 -p "$((10#$SSH_PORT))")
+    [[ -n "$SSH_KEY" ]] && SSH_OPTS+=(-i "$SSH_KEY")
 
     apply_cluster_identity
     # v1.50.0 : action lancée par une personne connectée par Rancher. La
@@ -514,12 +684,12 @@ kc_quiet() {
 # le banc le 22/09/2026 : deux nœuds sur trois toujours allumés).
 ssh_exec() {
     local target="$1"; shift
-    run ssh -n $SSH_OPTS "${SSH_USER}@${target}" "$@"
+    run ssh -n "${SSH_OPTS[@]}" -- "${SSH_USER}@${target}" "$@"
 }
 
 ssh_exec_quiet() {
     local target="$1"; shift
-    ssh -n $SSH_OPTS -o LogLevel=ERROR "${SSH_USER}@${target}" "$@" 2>&1
+    ssh -n "${SSH_OPTS[@]}" -o LogLevel=ERROR -- "${SSH_USER}@${target}" "$@" 2>&1
 }
 
 # -----------------------------------------------------------------------------
@@ -750,4 +920,187 @@ preflight() {
 
     emit_event "preflight" "done" "Cluster accessible"
     log_ok "Cluster accessible — $(kc_quiet get nodes --no-headers | wc -l) nodes"
+}
+
+# -----------------------------------------------------------------------------
+# 2.11.1 : reconstruction des répliques Longhorn, coupée à l'arrêt, rétablie
+# au démarrage (ou plus tard, par la console)
+# -----------------------------------------------------------------------------
+# Le démarrage ne réessayait que 6 fois en 60 s. Après un démarrage à froid,
+# le webhook de Longhorn met souvent 20 à 25 minutes à répondre (vécu sur
+# harv1 le 01/12/2026, après le 09/09/2026) : le démarrage abandonnait et le
+# cluster tournait sans reconstruction de répliques. Désormais :
+#   - l'arrêt garde la valeur d'avant dans un marqueur (longhorn_maint.py) ;
+#   - le rétablissement attend Longhorn dans une fenêtre bornée et réglable,
+#     remet CETTE valeur, la relit, puis efface le marqueur ;
+#   - s'il n'y arrive pas, le marqueur reste : la console (ou
+#     `harvester-startup.sh --restore-only`) termine plus tard.
+LH_SETTING="concurrent-replica-rebuild-per-node-limit"
+# instant (UTC) où le script a commencé : celui d'un marqueur posé au démarrage
+: "${_HOPS_STARTED_AT:=$(date +%s)}"
+LH_RESTORE_TIMEOUT_DEFAULT=1200
+: "${LH_RESTORE_INTERVAL:=15}"
+
+lh_marker() {
+    python3 "$_HOPS_LIB_DIR/longhorn_maint.py" "$@" \
+        --state-dir "$HARVESTER_OPS_STATE_DIR" --cluster "$CLUSTER_NAME"
+}
+
+lh_setting_value() {
+    kc_quiet --request-timeout=30s -n longhorn-system get settings.longhorn.io "$LH_SETTING" \
+        -o jsonpath='{.value}' 2>/dev/null
+}
+
+lh_manager_ready() {
+    local n
+    n=$(kc_quiet --request-timeout=30s -n longhorn-system get daemonset longhorn-manager \
+        -o jsonpath='{.status.numberReady}' 2>/dev/null) || return 1
+    [[ "$n" =~ ^[0-9]+$ ]] && (( n >= 1 ))
+}
+
+lh_patch_value() {
+    kubectl --kubeconfig="$KUBECONFIG_PATH" --request-timeout=30s -n longhorn-system \
+        patch settings.longhorn.io "$LH_SETTING" --type=merge -p "$(lh_marker patch-body "$1")" >/dev/null 2>&1
+}
+
+# Délai d'attente de Longhorn au rétablissement : option > config.yaml
+# (`longhorn.restore_timeout`) > 1200 s. Une valeur invalide est dite.
+#   lh_restore_timeout [valeur de l'option]
+lh_restore_timeout() {
+    local v="${1:-}" from="--longhorn-timeout"
+    if [[ -z "$v" && -f "$HARVESTER_OPS_CONFIG" ]] && command -v yq >/dev/null 2>&1; then
+        v=$(yq -r '.longhorn.restore_timeout // ""' "$HARVESTER_OPS_CONFIG" 2>/dev/null) || v=""
+        [[ "$v" == "null" ]] && v=""
+        from="longhorn.restore_timeout"
+    fi
+    if [[ -z "$v" ]]; then
+        echo "$LH_RESTORE_TIMEOUT_DEFAULT"
+    elif [[ "$v" =~ ^[0-9]+$ ]] && (( v >= 1 )); then
+        echo "$v"
+    else
+        log_warn "$from invalide ($v) : ${LH_RESTORE_TIMEOUT_DEFAULT} s / invalid, using the default"
+        echo "$LH_RESTORE_TIMEOUT_DEFAULT"
+    fi
+}
+
+# Arrêt : garde la valeur d'avant, puis met le réglage à 0. Rend 1 si le
+# patch a échoué (le marqueur fraîchement écrit est alors retiré : rien n'a
+# changé sur le cluster).
+lh_rebuild_enter_maintenance() {
+    local current="" state="none" wrote=0
+    current=$(lh_setting_value) || current=""
+    if [[ "$DRY_RUN" == "1" ]]; then
+        log_info "[DRY-RUN] valeur actuelle ${current:-inconnue} gardée dans $(lh_marker path 2>/dev/null || echo 'le marqueur')"
+        run kubectl --kubeconfig="$KUBECONFIG_PATH" -n longhorn-system patch settings.longhorn.io \
+            "$LH_SETTING" --type=merge -p '{"value":"0"}'
+        return 0
+    fi
+    state=$(lh_marker state 2>/dev/null) || state="none"
+    if [[ "$state" == "maintenance" ]] && { [[ -z "$current" ]] || lh_marker is-zero "$current"; }; then
+        # rétablissement précédent pas terminé : la valeur d'avant est déjà
+        # gardée ; le marqueur est réécrit avec elle, daté de CET arrêt (la
+        # console attend un redémarrage postérieur, revue I1)
+        if lh_marker write --previous "$(lh_marker previous 2>/dev/null)"; then
+            log_info "Marqueur de maintenance déjà présent : valeur d'avant conservée ($(lh_marker target 2>/dev/null))"
+        else
+            log_warn "Marqueur non réécrit ($(lh_marker path 2>/dev/null)) : valeur d'avant conservée"
+        fi
+    elif [[ -n "$current" ]] && lh_marker is-zero "$current"; then
+        # déjà 0 avant l'arrêt, posé par quelqu'un : le démarrage le laissera
+        if lh_marker write --previous 0 --no-maintenance; then
+            log_info "$LH_SETTING déjà à 0 avant l'arrêt : laissé tel quel, le démarrage n'y touchera pas"
+        else
+            log_warn "Marqueur non écrit ($(lh_marker path 2>/dev/null)) : le démarrage remettra la valeur par défaut"
+        fi
+        return 0
+    elif lh_marker write --previous "$current"; then
+        wrote=1
+        log_info "Valeur d'avant gardée : ${current:-inconnue} / previous value recorded"
+    else
+        log_warn "Marqueur non écrit ($(lh_marker path 2>/dev/null)) : le démarrage remettra la valeur par défaut"
+    fi
+    if lh_patch_value 0; then
+        log_ok "Reconstruction des répliques coupée ($LH_SETTING = 0)"
+        return 0
+    fi
+    log_warn "patch concurrent-rebuild échoué"
+    if (( wrote == 1 )); then
+        lh_marker clear || true
+    fi
+    return 1
+}
+
+# Rétablissement : attend Longhorn (longhorn-manager prêt, réglage lisible,
+# patch accepté puis relu) au plus `timeout` secondes, en émettant la
+# progression sur l'étape `step`. Rend 0 si la reconstruction est rétablie
+# (ou s'il n'y avait rien à rétablir), 1 sinon : le marqueur reste.
+#   lh_rebuild_restore <timeout> <step>
+lh_rebuild_restore() {
+    local timeout="${1:-$LH_RESTORE_TIMEOUT_DEFAULT}" step="${2:-restore}"
+    local state target value="" stage="" elapsed
+    state=$(lh_marker state 2>/dev/null) || state="none"
+    target=$(lh_marker target 2>/dev/null) || target="5"
+    if [[ "$DRY_RUN" == "1" ]]; then
+        run kubectl --kubeconfig="$KUBECONFIG_PATH" -n longhorn-system patch settings.longhorn.io \
+            "$LH_SETTING" --type=merge -p "$(lh_marker patch-body "$target")"
+        return 0
+    fi
+    if [[ "$state" == "no-maintenance" ]]; then
+        lh_marker clear || true
+        log_info "$LH_SETTING était déjà à 0 avant l'arrêt : laissé tel quel"
+        return 0
+    fi
+    local start=$SECONDS
+    local deadline=$(( SECONDS + timeout ))
+    while :; do
+        value=""
+        if ! lh_manager_ready; then
+            stage="longhorn-manager not ready"
+        elif ! value=$(lh_setting_value) || [[ -z "$value" ]]; then
+            stage="setting not readable"
+        elif ! lh_marker is-zero "$value"; then
+            if [[ "$state" == "none" ]]; then
+                log_ok "Reconstruction des répliques déjà active ($LH_SETTING = $value)"
+            elif lh_marker same "$value" "$target"; then
+                log_ok "Reconstruction des répliques déjà rétablie ($LH_SETTING = $value)"
+            else
+                # quelqu'un l'a réglée entre-temps : sa valeur l'emporte
+                log_info "$LH_SETTING déjà réglé à $value (valeur d'avant : $target) : laissé tel quel"
+            fi
+            lh_marker clear || true
+            return 0
+        elif ! lh_patch_value "$target"; then
+            stage="patch refused (Longhorn webhook not ready)"
+        else
+            # relire : un patch accepté qui ne prend pas laisserait le cluster
+            # en maintenance sans que rien ne le dise
+            value=$(lh_setting_value) || value=""
+            if [[ -n "$value" ]] && lh_marker restored "$value" "$target"; then
+                lh_marker clear || true
+                log_ok "Rebuild Longhorn réactivé (valeur $value)"
+                return 0
+            elif [[ -n "$value" ]] && ! lh_marker is-zero "$value"; then
+                # relu non nul mais autre : réglé entre-temps, reconstruction active
+                lh_marker clear || true
+                log_info "$LH_SETTING relu à $value (posé : $target) : reconstruction active, laissé tel quel"
+                return 0
+            fi
+            stage="patch not applied (read back: ${value:-nothing})"
+        fi
+        (( SECONDS >= deadline )) && break
+        elapsed=$(( SECONDS - start ))
+        emit_event "$step" "progress" "waiting for Longhorn: $stage (${elapsed}s/${timeout}s)"
+        log_info "  -> Longhorn pas encore prêt : $stage (${elapsed}/${timeout} s)"
+        sleep "$LH_RESTORE_INTERVAL"
+    done
+    if [[ "$state" == "none" ]] && { [[ -z "$value" ]] || lh_marker is-zero "$value"; }; then
+        # aucune trace (arrêt d'avant la 2.11.1) : en poser une, valeur
+        # d'avant inconnue, pour que le rétablissement se termine plus tard
+        # daté du début de ce démarrage, avant l'allumage : la console
+        # reconnaît le redémarrage qui suit (revue I1)
+        lh_marker write --origin startup --set-at "$_HOPS_STARTED_AT" || true
+    fi
+    log_warn "Rebuild Longhorn NON réactivé après ${timeout} s ($stage) : la reconstruction de réplicas reste désactivée"
+    log_warn "Replica rebuild NOT re-enabled; it is completed by the console once Longhorn is ready, or by: harvester-startup.sh --cluster $CLUSTER_NAME --restore-only"
+    return 1
 }

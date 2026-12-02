@@ -386,6 +386,49 @@ const App = (() => {
     }, refreshStatusInner);
   }
 
+  /** 2.11.1 : reconstruction des répliques Longhorn coupée. `maintenance-
+   *  left` : laissée par un arrêt (la console la rétablit d'elle-même dès
+   *  que Longhorn est prêt, sauf interrupteur) ; `disabled` : 0 posé par
+   *  quelqu'un d'autre, jamais changé d'office. Le bouton lance l'action
+   *  suivie `rebuild-restore` (administrateur, le serveur décide). */
+  function renderRebuildFinding(cluster, f) {
+    const box = $('#lh-rebuild-finding');
+    if (!box) return;
+    if (!f) { box.hidden = true; box.innerHTML = ''; return; }
+    const since = f.since ? new Date(f.since) : null;
+    const when = since && !isNaN(since) ? since.toLocaleString() : '';
+    let text;
+    if (f.code === 'maintenance-left') {
+      text = when ? i18n.t('lhr.left', { since: when }) : i18n.t('lhr.leftNoTime');
+      if (f.auto) text += ' ' + i18n.t('lhr.auto');
+    } else {
+      text = i18n.t('lhr.disabled');
+    }
+    if (f.busy) text += ' ' + i18n.t('lhr.busy');
+    const admin = (role() || 'admin') === 'admin';
+    const tip = f.busy ? i18n.t('lhr.restoreBusyTip')
+      : !admin ? i18n.t('lhr.restoreViewer')
+      : i18n.t('lhr.restoreTip', { setting: f.setting || '', value: f.target || '5' });
+    box.innerHTML = `${Icons.svg('warn')} <span class="lh-rebuild-text">${escapeHtml(text)}</span>
+      <button type="button" class="btn btn-sm btn-secondary tip" id="btn-lh-rebuild-restore"
+              title="${escapeHtml(tip)}" data-tip="${escapeHtml(tip)}"${f.busy || !admin ? ' disabled' : ''}>
+        ${escapeHtml(i18n.t('lhr.restore'))}</button>`;
+    box.dataset.code = f.code;
+    box.hidden = false;
+    const btn = box.querySelector('#btn-lh-rebuild-restore');
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try {
+        const run = await api(`/api/clusters/${encodeURIComponent(cluster)}/longhorn-rebuild/restore`,
+                              { method: 'POST', body: '{}' });
+        box.querySelector('.lh-rebuild-text').textContent = i18n.t('lhr.started', { id: run.id || '' });
+      } catch (e) {
+        btn.disabled = false;
+        box.querySelector('.lh-rebuild-text').textContent = String(e.message || e);
+      }
+    });
+  }
+
   /** Cluster déclaré mais hors tension. On vide les compteurs au lieu de
    *  laisser ceux du cluster précédent, qui se liraient comme les siens. */
   function showUnreachable(data) {
@@ -393,6 +436,7 @@ const App = (() => {
       const el = $(sel);
       if (el) el.textContent = '–';
     });
+    renderRebuildFinding(data.cluster, null);
     const tbody = $('#nodes-table tbody');
     if (tbody) tbody.innerHTML = '';
     const banner = $('#status-error-banner') || (() => {
@@ -434,6 +478,7 @@ const App = (() => {
       const vol = data.longhorn?.volumes_by_state || {};
       $('#m-volumes').textContent = Object.entries(vol).map(([k, v]) => `${v} ${k}`).join(', ') || '–';
       $('#m-rebuild').textContent = data.longhorn?.concurrent_rebuild_limit ?? '–';
+      renderRebuildFinding(asked, data.longhorn?.rebuild_finding || null);
 
       const tbody = $('#nodes-table tbody');
       tbody.innerHTML = '';

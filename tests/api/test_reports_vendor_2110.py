@@ -37,7 +37,9 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent.parent
 SCRIPT = ROOT / "scripts" / "fetch-harvester-reports.sh"
 ENV_FILE = ROOT / "scripts" / "embedded-providers.env"
-VERSION = "0.2.0"
+# 2.11.1 : la version épinglée (0.3.0), relue dans le fichier d'épingles
+VERSION = next(re.match(r"^HARVESTER_REPORTS_VERSION=(\S+)$", l).group(1)
+               for l in ENV_FILE.read_text().splitlines() if l.startswith("HARVESTER_REPORTS_VERSION="))
 WHEEL = f"harvester_reports-{VERSION}-py3-none-any.whl"
 
 
@@ -52,7 +54,7 @@ def pins():
 
 def fake_wheel(path, payload=b"fake"):
     with zipfile.ZipFile(path, "w") as z:
-        z.writestr("harvester_reports/__init__.py", "__version__ = '0.2.0'\n# %s\n" % payload.decode())
+        z.writestr("harvester_reports/__init__.py", "__version__ = '%s'\n# %s\n" % (VERSION, payload.decode()))
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 

@@ -49,6 +49,11 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / "lib"))
+if __name__ == "__main__":
+    # 2.11.1 : lancé par root, relancé sous le compte de la console avant
+    # toute lecture de déclaration (bin/lib/root_drop.py)
+    import root_drop
+    root_drop.ensure_unprivileged(paths=("--spec", "--inventory", "--kubeconfig", "--db", "--usage-db"))
 import bookings_db as bdb  # noqa: E402
 import hv_bookings as hb  # noqa: E402
 import hv_usage as hu  # noqa: E402

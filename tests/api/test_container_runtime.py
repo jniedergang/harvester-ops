@@ -158,7 +158,7 @@ def test_real_upgrade_function_keeps_docker_for_load_and_unit(tmp_path):
 require_root() { :; }
 detect_update_python() { echo "$HOST_PYTHON"; }
 info() { :; }; ok() { :; }; warn() { :; }; err() { echo "$*" >&2; }
-install_scripts() { :; }; setup_service_account() { :; }; install_bundles() { :; }
+install_scripts() { :; }; setup_service_account() { :; }; harden_service_account() { :; }; install_bundles() { :; }
 install_update_agent() { :; }; install_secrets_agent() { :; }; install_uninstaller() { :; }
 CONTAINER_RUNTIME=""
 upgrade

@@ -26,7 +26,7 @@ The toolkit enforces these invariants by sequencing operations and verifying sta
 | 1 | etcd snapshot | `etcdctl snapshot save` on a CP node | Disaster-recovery insurance |
 | 2 | Stop VMs | Patch each `VirtualMachine` with `spec.runStrategy: Halted` | Triggers ACPI shutdown of the guest |
 | 3 | Wait VMIs gone | Poll until no `VirtualMachineInstance` remains | Confirms guests are fully off |
-| 4 | Longhorn maintenance | Set `concurrent-replica-rebuild-per-node-limit=0`, wait for `volumes.status.state == detached` | Prevents unnecessary rebuilds during/after shutdown |
+| 4 | Longhorn maintenance | Record the current `concurrent-replica-rebuild-per-node-limit`, set it to `0`, wait for `volumes.status.state == detached` | Prevents unnecessary rebuilds during/after shutdown |
 | 5 | Cordon nodes | `kubectl cordon` every node | Prevents rescheduling during the shutdown window |
 | 6 | Shutdown workers | `ssh <worker> 'sudo shutdown -h +0'` | Workers can go first — they hold no quorum |
 | 7 | Shutdown control-plane | Same, in reverse hostname order, with `--node-shutdown-delay` between each | The last CP standing keeps the most recent etcd state |
@@ -43,8 +43,69 @@ The toolkit enforces these invariants by sequencing operations and verifying sta
 | 1 | Power on first CP | Operator powers on the **last CP shut down** via iLO/iDRAC/IPMI. The script then waits for `/readyz` on the API |
 | 2 | Power on remaining nodes | Other CPs, then workers, one at a time |
 | 3 | Wait Nodes Ready | Poll until every node reports `Ready` |
-| 4 | Restore cluster state | Re-enable Longhorn rebuild, `uncordon` all nodes |
+| 4 | Restore cluster state | Wait for Longhorn (bounded window), put back the recorded rebuild limit, `uncordon` all nodes |
 | 5 | Restart VMs | Set every `runStrategy: Halted` VM back to `Always` |
+
+### Longhorn replica rebuild after a cold boot (2.11.1)
+
+The shutdown sets `concurrent-replica-rebuild-per-node-limit` to `0`. It
+first records the value in place, in a marker of the state directory
+(`/var/lib/harvester-ops/longhorn-maintenance/<cluster>.json`, mode 0600).
+The startup puts that value back, or `5` when it is unknown. Only a positive
+integer, or a per-engine value such as `{"v1":"3","v2":"3"}` whose `v1` is
+not `0`, is kept; anything else counts as unknown. A startup that finds `0`
+without a marker (a shutdown made by 2.11.0 or older) also puts back `5`.
+
+After a cold boot, Longhorn can take 20 minutes or more to accept the
+change (its webhook answers late). The startup step 4 waits for it: it
+checks that `longhorn-manager` is ready, that the setting can be read,
+then patches it and reads it back (a per-engine read back such as
+`{"v1":"5","v2":"5"}` after setting `5` counts as done). The window is
+bounded:
+`--longhorn-timeout <seconds>`, else `longhorn.restore_timeout` in
+`config.yaml`, else 1200 seconds. Each check is shown as a progress step.
+
+If Longhorn is still not ready at the end of the window, the startup ends
+with a warning and the marker stays. The restore is then completed:
+
+- by the console, on its own, once all of these hold: Longhorn is ready;
+  the cluster restarted after the marker was set (every ready
+  `longhorn-manager` container started after it; never right after a
+  shutdown whose last node is still powering off, and this compares host
+  and node clocks, keep them in sync); no shutdown, startup or restore runs
+  in the console. It launches the tracked action `rebuild-restore` (author
+  `console`, visible in Activity), which takes the cluster lock. The
+  packaged console cannot see a lock taken by a command run on the host
+  (its container has its own process namespace): when the lock is busy,
+  the action does nothing (step `lock` skipped, no failure) and the console
+  tries again ten minutes later. A marker whose setting was already put
+  back by someone is removed by the same action. Kill-switch, read at each
+  pass: `longhorn: {auto_restore_rebuild: false}` in `config.yaml`;
+- by an administrator, with **Re-enable replica rebuild** in the cluster
+  overview;
+- on the command line: `harvester-startup.sh --cluster <name> --restore-only`
+  (no power-on, no uncordon, no VM restart, no prompt; takes the cluster
+  lock like a shutdown or a startup; add `--if-free` to do nothing, exit 0,
+  when the lock is busy).
+
+The overview of the cluster and its line in the host menu say when replica
+rebuild is disabled. A value of `0` set by someone else (no marker) is
+shown too, but never changed by the console on its own. The marker follows
+its cluster: removed when the cluster is deleted, moved when it is renamed.
+
+When the shutdown or the startup is run as root on the host, it re-runs
+under the `harvester-ops` account first (see below): the marker, the
+cluster lock and the log are created by that account, as when the console
+runs the sequence. They are never opened by their path either: a link,
+FIFO or hard link found in their place is replaced, never followed
+(2.11.1), a defence in depth should a script ever run as root without the
+re-run.
+
+```yaml
+longhorn:
+  restore_timeout: 1200         # seconds the startup waits for Longhorn
+  auto_restore_rebuild: true    # the console completes a pending restore
+```
 
 ## 4. Running the procedure
 
@@ -53,6 +114,24 @@ The toolkit enforces these invariants by sequencing operations and verifying sta
 > already running; the scripts do the same through a lock kept next to
 > their logs, so the command line and the console see each other. Dry runs
 > are never blocked.
+
+> **Run with `sudo`, the tools work as `harvester-ops` (2.11.1).** Started
+> as root, `harvester-shutdown.sh`, `harvester-startup.sh`,
+> `harvester-status.sh` and the other tools that read declarations re-run
+> under the console account before reading anything: the declarations are
+> written by that account, and a kubeconfig or an SSH setting can ask for a
+> command to run. They use only what the console can read (`config.yaml`,
+> the console's kubeconfigs and keys); a file readable by root only must be
+> given to the `harvester-ops` group. Root's SSH agent, default SSH keys,
+> `TMPDIR` and environment overrides (`DRY_RUN`, `VERBOSE`, `KUBECONFIG`)
+> are not passed on: use the options (`DRY_RUN` set without `--dry-run`
+> stops the script, exit code 2). Relative paths given to file options
+> (`--config`, `--spec`, ...) are made absolute before the re-run. Exit code
+> 77: the `harvester-ops` account does not exist on this host, or the drop
+> could not be completed. Prompts read the standard input when it is a
+> terminal; without a question to ask (`--yes`, no `--interactive`) the
+> script reads `/dev/null`. Ctrl-C reaches the tool; Ctrl-Z is ignored.
+> Set `Defaults use_pty` in the sudoers (see the installation guide).
 
 ### Recommended: interactive mode
 

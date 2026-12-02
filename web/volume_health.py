@@ -22,8 +22,9 @@ toujours le même ordre pour que l'écran ne saute pas d'un rafraîchissement
 import json
 
 REBUILD_LIMIT_SETTING = "concurrent-replica-rebuild-per-node-limit"
-# La valeur que remet `harvester-startup.sh` après un arrêt gracieux, qui
-# l'avait mise à 0. Si ce rétablissement échoue, les volumes restent
+# Valeur remise quand celle d'avant l'arrêt est inconnue (2.11.1 : l'arrêt
+# la garde dans un marqueur, bin/lib/longhorn_maint.py, et la correction
+# reprend celle-là). Si ce rétablissement échoue, les volumes restent
 # dégradés sans fin : c'est l'une des causes que l'on reconnaît.
 REBUILD_LIMIT_RESTORED = "5"
 

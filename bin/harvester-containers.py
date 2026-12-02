@@ -37,6 +37,11 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+if __name__ == "__main__":
+    # 2.11.1 : lancé par root, relancé sous le compte de la console avant
+    # toute lecture de déclaration (bin/lib/root_drop.py)
+    import root_drop
+    root_drop.ensure_unprivileged(paths=("--kubeconfig", "--spec", "--file"))
 import cluster_decl  # noqa: E402
 import hv_containers as hc  # noqa: E402
 from kube import Kube, KubeError, _read_yaml, cluster_config  # noqa: E402

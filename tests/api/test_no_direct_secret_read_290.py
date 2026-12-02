@@ -275,7 +275,9 @@ def test_common_sh_resolves_references():
     sortie)."""
     sh = (ROOT / "bin" / "lib" / "common.sh").read_text()
     assert re.search(r'_secret_field KUBECONFIG_PATH "\$\(yq -r "\$q \| \.kubeconfig"', sh)
-    assert re.search(r'_secret_field SSH_KEY "\$\(yq -r "\$q \| \.ssh\.key', sh)
+    # 2.11.1 : la valeur brute est d'abord refusée si elle commence par « - »
+    assert re.search(r'raw_key=\$\(yq -r "\$q \| \.ssh\.key', sh)
+    assert '_secret_field SSH_KEY "$raw_key"' in sh
     assert "harvester-secrets.py\" file" in sh
     assert 'for f in "${_HOPS_SECRET_FILES[@]}"; do rm -f -- "$f"; done' in sh
     assert "KUBECONFIG_PATH=$(_state_path" not in sh and "SSH_KEY=$(_state_path" not in sh
