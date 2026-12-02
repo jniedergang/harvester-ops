@@ -139,7 +139,10 @@ if __name__ == "__main__":
     # 2.11.1 : lancé par root, relancé sous le compte de la console avant
     # toute lecture de déclaration (bin/lib/root_drop.py)
     import root_drop
-    root_drop.ensure_unprivileged()
+    root_drop.ensure_unprivileged(paths=("--kubeconfig", "--spec", "--file", "--user-data",
+                                         "--network-data", "--password-file", "--out",
+                                         "--public-key-file", "--value-file", "--version-file",
+                                         "--iso", "--labels-file", "--annotations-file"))
 from kube import Kube, KubeError, cluster_config  # noqa: E402
 import hv_backups as hb  # noqa: E402
 import hv_objects as ho  # noqa: E402

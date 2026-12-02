@@ -62,7 +62,8 @@ if __name__ == "__main__":
     # 2.11.1 : lancé par root, relancé sous le compte de la console avant
     # toute lecture de déclaration (bin/lib/root_drop.py)
     import root_drop
-    root_drop.ensure_unprivileged()
+    root_drop.ensure_unprivileged(paths=("--state-dir", "--kubeconfig", "--spec", "--file", "--cert",
+                                         "--key", "--ca", "--kubeconfig-for"))
 import capi_cluster as cc  # noqa: E402
 import cluster_decl  # noqa: E402
 import deploy_plans as dp  # noqa: E402

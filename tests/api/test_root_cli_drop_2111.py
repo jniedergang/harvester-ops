@@ -175,7 +175,7 @@ def test_python_tool_run_as_root_reruns_under_the_console_account_first(tool, tm
 @pytest.mark.parametrize("tool", DROPPING_TOOLS)
 def test_python_tool_drops_before_importing_its_libraries(tool):
     src = (BIN / tool).read_text()
-    i = src.index("root_drop.ensure_unprivileged()")
+    i = src.index("root_drop.ensure_unprivileged(")
     head = src[:i]
     # aucune bibliothèque du projet importée avant la relance
     libs = {p.stem for p in LIB.glob("*.py")} - {"root_drop"}
@@ -281,7 +281,8 @@ def test_parent_waits_relays_signals_and_returns_the_code(monkeypatch):
     monkeypatch.setattr(signal, "signal", lambda s, h: handlers.__setitem__(s, h))
     child = subprocess.Popen(["sh", "-c", "exit 5"], start_new_session=True)
     assert root_drop.run_unprivileged(["/bin/true"], env={}, fork=lambda: child.pid) == 5
-    assert set(handlers) == set(root_drop._FORWARD)
+    assert set(handlers) == set(root_drop._FORWARD) | {signal.SIGTSTP}
+    assert handlers[signal.SIGTSTP] is signal.SIG_IGN
     child = subprocess.Popen(["sleep", "30"], start_new_session=True)
     handlers.clear()
 
@@ -305,7 +306,7 @@ def test_child_without_privileges_refuses_cleanly(tmp_path):
     if pid == 0:
         root_drop._child(["/bin/sh", "-c", f"touch {marker}"], {}, (os.getuid() + 1, os.getgid() + 1), "/")
     _, status = os.waitpid(pid, 0)
-    assert os.waitstatus_to_exitcode(status) == root_drop.EXIT_REFUSED and not marker.exists()
+    assert root_drop.exit_code(status) == root_drop.EXIT_REFUSED and not marker.exists()
 
 
 def test_cli_refuses_when_not_root():

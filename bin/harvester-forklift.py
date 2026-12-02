@@ -54,7 +54,7 @@ if __name__ == "__main__":
     # 2.11.1 : lancé par root, relancé sous le compte de la console avant
     # toute lecture de déclaration (bin/lib/root_drop.py)
     import root_drop
-    root_drop.ensure_unprivileged()
+    root_drop.ensure_unprivileged(paths=("--kubeconfig", "--spec"))
 import hv_forklift as hf  # noqa: E402
 import longhorn_room  # noqa: E402
 import oci_push as op  # noqa: E402

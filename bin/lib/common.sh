@@ -54,8 +54,28 @@ declare -a CLUSTER_NODES=()    # "hostname|ip|role"
 # contrôle ; le parent root attend et relaie Ctrl-C. Appelé par chaque
 # script juste après `source common.sh`, avant toute lecture.
 #   hops_drop_root "$0" "$@"
+# Le fils reçoit /dev/null en entrée quand l'outil ne posera pas de question
+# (entrée qui n'est pas un terminal, --yes, mode non interactif) ; --config
+# relatif est rendu absolu avant la relance. Python lancé en mode isolé
+# (-I : ni PYTHON*, ni site utilisateur de root, ni répertoire courant).
+#   HOPS_PROMPTS_BY_DEFAULT=1 : le script interroge sans --interactive
 _hops_is_root() {
     [[ "${EUID:-}" == "0" ]] || [[ "$(id -u 2>/dev/null)" == "0" ]]
+}
+
+# 0 si l'outil relancé peut avoir à lire une réponse au clavier
+_hops_may_prompt() {
+    [[ -t 0 ]] || return 1
+    local a ask="${HOPS_PROMPTS_BY_DEFAULT:-0}"
+    for a in "$@"; do
+        case "$a" in
+            --) break ;;
+            --yes|-y) return 1 ;;
+            --restore-only) return 1 ;;  # startup : rétablissement seul, sans question
+            --interactive|-i) ask=1 ;;
+        esac
+    done
+    [[ "$ask" == "1" ]]
 }
 
 hops_drop_root() {
@@ -66,7 +86,21 @@ hops_drop_root() {
         exit 77
     fi
     script="$(readlink -f -- "$script")" || exit 77
-    exec python3 "$_HOPS_LIB_DIR/root_drop.py" exec -- "${BASH:-/bin/bash}" "$script" "$@"
+    # l'environnement de root n'est pas transmis : DRY_RUN=1 perdu ferait
+    # d'une simulation demandée un vrai arrêt
+    if [[ "${DRY_RUN:-0}" != "0" ]]; then
+        local a dry=0
+        for a in "$@"; do
+            case "$a" in --) break ;; --dry-run|-n) dry=1 ;; esac
+        done
+        if [[ "$dry" != "1" ]]; then
+            echo "harvester-ops: DRY_RUN is not passed on to a tool run as root (it re-runs as harvester-ops): use --dry-run" >&2
+            exit 2
+        fi
+    fi
+    local -a opts=(--path-opt --config)
+    _hops_may_prompt "$@" || opts+=(--stdin-null)
+    exec python3 -I "$_HOPS_LIB_DIR/root_drop.py" exec "${opts[@]}" -- "${BASH:-/bin/bash}" "$script" "$@"
 }
 
 # -----------------------------------------------------------------------------
