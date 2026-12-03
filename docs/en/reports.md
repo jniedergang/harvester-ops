@@ -217,7 +217,9 @@ same check runs again per cluster: refused everywhere, the drivers of that
 cluster are not collected and the report carries `exec_forbidden`; granted
 in part, the tool collects where it can and reports the other namespaces.
 The report then has a **Guest drivers** section and a **Drivers (CSV)**
-download.
+download. When only the harvester-reports 0.1.0 fallback is available (no
+0.7.0 wheel), an audit with the option is refused with that reason: the
+fallback cannot collect guest drivers.
 
 ## Who sees and deletes reports
 

@@ -478,6 +478,12 @@ def cmd_run(args):
     if not ok:
         step("audit", "error", "harvester-reports is not installed")
         return EXIT_NONE
+    if args.guest_drivers and mode != "api":
+        # revue 2.11.2 M-8 : le repli 0.1.0 ne sait pas relever les pilotes
+        # invités ; refusé plutôt qu'un rapport sans pilotes et sans le dire
+        step("audit", "error", f"guest drivers need harvester-reports {ar.HARVESTER_REPORTS_VERSION}: the "
+                               f"0.1.0 fallback in use cannot collect them; run the audit without the option")
+        return EXIT_NONE
     state = _state(args)
     conf = rs.settings(state)
     config = args.config

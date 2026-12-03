@@ -227,7 +227,10 @@ lancement, la même vérification se refait par cluster : refusé partout, les
 pilotes de ce cluster ne sont pas relevés et le rapport porte
 `exec_forbidden` ; accordé en partie, l'outil relève là où il peut et dit
 les autres namespaces. Le rapport a alors une section **Pilotes invités**
-et un téléchargement **Pilotes (CSV)**.
+et un téléchargement **Pilotes (CSV)**. Quand seul le repli
+harvester-reports 0.1.0 est disponible (pas de roue 0.7.0), un audit avec
+l'option est refusé avec cette raison : le repli ne sait pas relever les
+pilotes invités.
 
 ## Qui voit et supprime les rapports
 

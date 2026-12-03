@@ -310,3 +310,23 @@ def test_pin_is_070_never_050():
     assert "harvester-reports==0.7.0 --hash=sha256:7ee2adb54deb8d4b3ec0ededff53305dcce0869748e1ea12979f13211e1581f8" in req
     assert ar.HARVESTER_REPORTS_VERSION == "0.7.0"
     assert "0.5.0" not in (ar.HARVESTER_REPORTS_VERSION, )
+
+
+# ---------------------------------------------------------------------------
+# Revue 2.11.2 M-8 : pilotes invités refusés en repli 0.1.0
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("drivers", [True, False], ids=["drivers asked", "drivers not asked"])
+def test_guest_drivers_refused_in_the_010_fallback(env, tmp_path, listener, drivers):
+    pyz = tmp_path / "harvester-reports.pyz"
+    pyz.write_text("import sys\nprint('harvester-reports 0.1.0')\nsys.exit(0 if '--version' in sys.argv else 9)\n")
+    fallback = dict(env, PYTHONPATH="", HARVESTER_REPORTS_PYZ=str(pyz),
+                    HARVESTER_OPS_REPORTS_WHEEL=str(tmp_path / "no-such.whl"))
+    kc = kcfile(tmp_path, "a", listener)
+    rc, out, err = run(fallback, "run", "--cluster", "h1", "--kubeconfig", kc, "--out", str(tmp_path / "out"),
+                       *(["--guest-drivers"] if drivers else []))
+    refused = "guest drivers need harvester-reports 0.7.0: the 0.1.0 fallback in use cannot collect them"
+    if drivers:
+        assert rc == 1 and f"STEP_EVENT|audit|error|{refused}" in err, err
+        assert not kubectl_calls(env), "refused before any read of the cluster"
+    else:
+        assert refused not in err
