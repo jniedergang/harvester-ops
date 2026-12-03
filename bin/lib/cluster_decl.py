@@ -74,14 +74,6 @@ def state_dir(default=None):
                                     or default or config_setting("state_dir") or DEFAULT_STATE_DIR)))
 
 
-def log_dir():
-    """Répertoire des journaux et des verrous de cluster (2.11.2) :
-    HARVESTER_OPS_LOG_DIR, puis `settings.log_dir` de la configuration,
-    puis /var/log/harvester-ops."""
-    return Path(os.path.abspath(str(os.environ.get("HARVESTER_OPS_LOG_DIR")
-                                    or config_setting("log_dir") or DEFAULT_LOG_DIR)))
-
-
 def decl_path(state, name):
     """Fichier de déclaration d'un cluster, None pour un nom refusé."""
     if not isinstance(name, str) or not NAME_RE.match(name):

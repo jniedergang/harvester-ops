@@ -258,7 +258,9 @@ def test_contract_070_tables(real_lib):
     assert ids == set(ar.VM_RULES) | set(ar.CLUSTER_RULES) | set(ar.METRIC_RULES)
     assert all(set(rules) <= ids for rules in ar.KIND_RULES.values())
     assert set(ar.KINDS) == set(live.RESOURCES) and ar.KINDS == live.RESOURCES
-    assert set(ar.OPTIONAL_KINDS) == set(live.OPTIONAL)
+    # sortes facultatives (Longhorn absent) : gérées par la bibliothèque
+    # seule, la console n'en garde pas de copie (revue 2.11.2 M-6)
+    assert set(live.OPTIONAL) <= set(ar.KINDS)
     assert live.SELECTORS == {"LauncherPod": "kubevirt.io=virt-launcher"}
     assert set(errors.ERROR_CODES) == set(ar.LIBRARY_CODES)
     # toute règle d'une sorte refusée, ou une VM seule : tout non évaluable

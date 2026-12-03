@@ -79,10 +79,14 @@ This file summarises each minor release; per-patch detail lives in `git log`.
   completes the restore later.
 - **The host tools follow the configured directories.**
   `harvester-shutdown.sh`, `harvester-startup.sh`, `harvester-status.sh`
-  and the Python tools take `HARVESTER_OPS_STATE_DIR` and
-  `HARVESTER_OPS_LOG_DIR` first, then `settings.state_dir` (new, optional)
-  and `settings.log_dir` of the configuration given by `--config`, then the
-  defaults. Run outside the package, the Longhorn marker, the cluster lock
+  take `HARVESTER_OPS_STATE_DIR` and `HARVESTER_OPS_LOG_DIR` first, then
+  `settings.state_dir` (new, optional) and `settings.log_dir` of the
+  configuration given by `--config`, then the defaults. The Python tools
+  have no `--config` option: they read `settings.state_dir` in the file
+  named by `HARVESTER_OPS_CONFIG` (default `/etc/harvester-ops/config.yaml`).
+  `sudo harvester-secrets` run as root never reads that file before it
+  drops to the console account: it takes `HARVESTER_OPS_STATE_DIR` or the
+  default. Run outside the package, the Longhorn marker, the cluster lock
   and the logs went to the default directories (or `/tmp/harvester-ops`),
   away from the console's. The console passes its own log directory to the
   tools it runs.

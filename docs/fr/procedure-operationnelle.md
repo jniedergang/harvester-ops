@@ -143,13 +143,18 @@ longhorn:
 > /usr/local/bin/harvester-shutdown ...`) : le `secure_path` de sudo peut
 > ne pas contenir `/usr/local/bin`.
 >
-> État et journaux (2.11.2) : les outils prennent d'abord
+> État et journaux (2.11.2) : les outils shell prennent d'abord
 > `HARVESTER_OPS_STATE_DIR` et `HARVESTER_OPS_LOG_DIR` de l'environnement,
 > puis `settings.state_dir` et `settings.log_dir` de la configuration donnée
 > par `--config` (un chemin relatif l'est au fichier), puis
 > `/var/lib/harvester-ops` et `/var/log/harvester-ops`. Le marqueur
 > Longhorn, le verrou de cluster et les journaux vont là où la console les
-> cherche, hors du paquet aussi.
+> cherche, hors du paquet aussi. Les outils Python n'ont pas d'option
+> `--config` : ils lisent `settings.state_dir` dans le fichier nommé par
+> `HARVESTER_OPS_CONFIG` (par défaut `/etc/harvester-ops/config.yaml`).
+> `sudo harvester-secrets` lancé en root ne lit jamais le fichier de
+> configuration : il prend `HARVESTER_OPS_STATE_DIR` ou
+> `/var/lib/harvester-ops`.
 
 ### Recommandé : mode interactif
 

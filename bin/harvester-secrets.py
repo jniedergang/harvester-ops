@@ -488,13 +488,24 @@ def read_input_text(path):
         return f.read(1 << 20).decode()
 
 
+def _root_state_dir():
+    """Répertoire d'état vu de root : HARVESTER_OPS_STATE_DIR ou le défaut,
+    sans lire la configuration (chemin seulement, rien n'est ouvert)."""
+    import cluster_decl
+    return Path(os.path.abspath(os.environ.get("HARVESTER_OPS_STATE_DIR") or cluster_decl.DEFAULT_STATE_DIR))
+
+
 def _main_as_root(args):
     if args.cmd in ROOT_DIRECT:
         return COMMANDS[args.cmd](args)
     if args.cmd in ROOT_REFUSED:
         return refuse("root-refused", f"`{args.cmd}` runs as the console account: "
                       f"sudo -u {SERVICE_ACCOUNT} harvester-secrets {args.cmd} ...")
-    state_dir = ss._state_dir()         # chemin seulement (variable d'environnement ou défaut), rien n'est lu
+    # revue 2.11.2 M-4 : root ne lit jamais le fichier de configuration
+    # (`settings.state_dir`, point 370) ; variable d'environnement ou défaut
+    # seulement, transmis au fils pour qu'il travaille dans le même répertoire
+    state_dir = _root_state_dir()
+    os.environ["HARVESTER_OPS_STATE_DIR"] = str(state_dir)
     _preopen(args)
     to = OUTPUT_FDS and next(iter(OUTPUT_FDS))
     rc = _spawn_unprivileged(lambda: _dispatch(args), _root_agent_call(state_dir))

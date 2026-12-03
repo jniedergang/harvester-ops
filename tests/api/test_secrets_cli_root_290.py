@@ -262,3 +262,35 @@ def test_upgrade_b1_refuses_an_old_template_while_the_eso_listener_is_on(env, ca
     rc, doc, _ = cli(["upgrade-b1", "--bundle", str(src)], capsys=capsys)
     assert rc == 2 and doc["code"] == "eso-listener-template" and "eso remove --all" in doc["error"]
     assert not (staged(env) / path.name).exists()
+
+
+# ---------------------------------------------------------------------------
+# Revue 2.11.2 M-4 : root ne lit pas le fichier de configuration
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("label,env_dir,want", [
+    ("environment given", True, "env"),
+    ("no environment: default, never settings.state_dir", False, "default"),
+])
+def test_root_never_reads_the_config_file(root, capsys, monkeypatch, tmp_path, label, env_dir, want):
+    import cluster_decl
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text(f"settings:\n  state_dir: {tmp_path / 'from-config'}\n")
+    monkeypatch.setenv("HARVESTER_OPS_CONFIG", str(cfg))
+    real = cluster_decl.config_setting
+
+    def config_setting(key):
+        assert root["dropped"], f"root read {key} in the configuration file"
+        return real(key)
+    monkeypatch.setattr(cluster_decl, "config_setting", config_setting)
+    if not env_dir:
+        monkeypatch.delenv("HARVESTER_OPS_STATE_DIR")
+    seen = []
+    real_call = hsc._root_agent_call
+    monkeypatch.setattr(hsc, "_root_agent_call", lambda d: seen.append(d) or real_call(d))
+    monkeypatch.setattr(hsc, "_dispatch", lambda args: 0)
+    hsc.main(["status", "--json"])
+    capsys.readouterr()
+    expect = root["state"] if want == "env" else Path(cluster_decl.DEFAULT_STATE_DIR)
+    assert seen == [expect], label
+    # le fils travaille dans le même répertoire que le parent
+    assert os.environ["HARVESTER_OPS_STATE_DIR"] == str(expect)

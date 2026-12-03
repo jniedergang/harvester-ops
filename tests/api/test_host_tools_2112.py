@@ -334,28 +334,26 @@ def test_restore_only_uses_the_configured_dirs(lh, tmp_path):
     assert [p.name for p in lg.glob("*-c1-rebuild-restore.log")] and (lg / ".lock-c1").exists()
 
 
-@pytest.mark.parametrize("label,settings,env,state,log", [
-    ("config absolute", "settings:\n  state_dir: /srv/st\n  log_dir: /srv/lg\n", {}, "/srv/st", "/srv/lg"),
-    ("config relative", "settings:\n  state_dir: st\n", {}, "{cfg}/st", "/var/log/harvester-ops"),
-    ("env wins", "settings:\n  state_dir: /srv/st\n  log_dir: /srv/lg\n",
-     {"HARVESTER_OPS_STATE_DIR": "/e/st", "HARVESTER_OPS_LOG_DIR": "/e/lg"}, "/e/st", "/e/lg"),
-    ("not a string", "settings:\n  state_dir: [1]\n  log_dir: 3\n", {}, "/var/lib/harvester-ops",
-     "/var/log/harvester-ops"),
-    ("no config file", None, {}, "/var/lib/harvester-ops", "/var/log/harvester-ops"),
+# revue 2.11.2 M-6 : côté Python, seul le répertoire d'état se lit dans la
+# configuration (HARVESTER_OPS_CONFIG) ; les journaux sont ceux de la console
+@pytest.mark.parametrize("label,settings,env,state", [
+    ("config absolute", "settings:\n  state_dir: /srv/st\n", {}, "/srv/st"),
+    ("config relative", "settings:\n  state_dir: st\n", {}, "{cfg}/st"),
+    ("env wins", "settings:\n  state_dir: /srv/st\n", {"HARVESTER_OPS_STATE_DIR": "/e/st"}, "/e/st"),
+    ("not a string", "settings:\n  state_dir: [1]\n", {}, "/var/lib/harvester-ops"),
+    ("no config file", None, {}, "/var/lib/harvester-ops"),
 ])
-def test_python_dirs(tmp_path, monkeypatch, label, settings, env, state, log):
+def test_python_dirs(tmp_path, monkeypatch, label, settings, env, state):
     cfg = tmp_path / "conf" / "config.yaml"
     cfg.parent.mkdir()
     if settings is not None:
         cfg.write_text(settings)
-    for k in ("HARVESTER_OPS_STATE_DIR", "HARVESTER_OPS_LOG_DIR"):
-        monkeypatch.delenv(k, raising=False)
+    monkeypatch.delenv("HARVESTER_OPS_STATE_DIR", raising=False)
     monkeypatch.setenv("HARVESTER_OPS_CONFIG", str(cfg))
     for k, v in env.items():
         monkeypatch.setenv(k, v)
-    want_s, want_l = (x.replace("{cfg}", str(cfg.parent)) for x in (state, log))
-    assert str(cluster_decl.state_dir()) == want_s, label
-    assert str(cluster_decl.log_dir()) == want_l, label
+    assert str(cluster_decl.state_dir()) == state.replace("{cfg}", str(cfg.parent)), label
+    assert not hasattr(cluster_decl, "log_dir")
 
 
 def test_python_dirs_console_default_before_config(tmp_path, monkeypatch):

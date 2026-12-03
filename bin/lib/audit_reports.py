@@ -582,8 +582,6 @@ KINDS = {"VirtualMachine": "virtualmachines.kubevirt.io",
          "VlanConfig": "vlanconfigs.network.harvesterhci.io",
          "ClusterNetwork": "clusternetworks.network.harvesterhci.io",
          "LauncherPod": "pods"}
-# sortes dont l'API peut manquer (Longhorn non installé) : jamais une erreur
-OPTIONAL_KINDS = ("LonghornVolume", "LonghornSetting")
 # droits qui ne sont pas des listes : `get` de la sous-ressource guestosinfo
 # (relevé des invités), `create` et `get` de pods/exec (pilotes invités)
 GUEST_INFO = "GuestOSInfo"
