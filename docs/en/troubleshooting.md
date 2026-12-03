@@ -423,6 +423,19 @@ installed (it reads `rke2-traefik`), the same guard removes the stand-in
 (`capi-shim-auto-remove:<cluster>`), only if it still carries the console
 label, no other manager, and the uid just read.
 
+Since 2.11.2 the guard judges the CAPHV controller that **runs** (image of
+the `caphv-controller-manager` deployment) before the provider object, which
+a test bench can leave on another version. It recreates the stand-in only
+when the running image is the published v0.10.1 (repository
+`cluster-api-provider-harvester`, a registry mirror is fine, never
+`localhost/`). It removes its own stand-in when the running version is newer
+than v0.10.1: the image tag when it is a version (`v1.10.0-test.3` counts),
+else the provider object. Anything else (a `localhost/caphv:<tag>` build
+under a provider object at v0.10.1, several images, a rollout in progress)
+does nothing; the plan says why (`caphv-version-unknown`,
+`caphv-several-images`, `caphv-rolling-out`). The manual **Repair** follows
+the same rule and refuses (`caphv-version`).
+
 Kill-switch, without restart: `capi: {auto_repair_shim: false}` in
 `config.yaml`. Only a real `false` turns it off; any other value is logged
 once and ignored.

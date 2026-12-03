@@ -83,8 +83,10 @@ def test_caphv_reads_traefik(version, want):
      {"action": None, "reason": "foreign"}),
     ("CAPHV v1.10.0, nothing there", "172.16.3.100", None, "v1.10.0", ["apps/a"], False,
      {"action": None, "reason": "not-needed"}),
-    ("CAPHV v1.10.0-rc1 is not stable: shim kept", "172.16.3.100", OURS, "v1.10.0-rc1", ["apps/a"], False,
-     {"action": None}),
+    # 2.11.2 (point 368) : une préversion plus récente que v0.10.1 lit aussi
+    # le statut ; notre service la casse et part
+    ("CAPHV v1.10.0-rc1 running: our shim removed", "172.16.3.100", OURS, "v1.10.0-rc1", ["apps/a"], False,
+     {"action": "remove"}),
 ])
 def test_plan(tmp_path, label, traefik, svc, caphv, kids, upgrade, want):
     d = desc(tmp_path)

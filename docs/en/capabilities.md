@@ -2355,7 +2355,10 @@ Clusters, Services, Registries, Artefacts, History, Installation
   (`capi-shim-auto-repair:<cluster>`), as soon as the CAPHV provider is
   installed (even before the first Cluster API cluster) and no Harvester
   upgrade runs, and removes it once CAPHV v1.10.0 is installed
-  (kill-switch `capi.auto_repair_shim: false` in `config.yaml`).
+  (kill-switch `capi.auto_repair_shim: false` in `config.yaml`). Since
+  2.11.2 it judges the image of the running CAPHV controller first: it
+  recreates the stand-in only for the published v0.10.1, and removes its own
+  for a newer running version.
 - **Leftovers of an earlier install** next to Turtles (a second Cluster API
   core, webhooks with expired certificates) are detected; an administrator
   can remove them from the Installation tab. Nothing that Turtles owns is

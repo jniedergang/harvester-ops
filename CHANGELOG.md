@@ -79,6 +79,21 @@ This file summarises each minor release; per-patch detail lives in `git log`.
 - Docs: run the host tools as `sudo /usr/local/bin/harvester-...`; sudo's
   `secure_path` may leave out `/usr/local/bin` (openSUSE, SLES), and the
   installer's closing hints say so.
+- **The ingress-expose guard judges the CAPHV controller that runs.** On
+  harv1 (03/12/2026) a CAPHV test bench ran a development build (image
+  `localhost/caphv:<tag>`) under a provider object left at v0.10.1, then at
+  a fake `v0.10.NNN` version; the guard read the provider object and
+  recreated the stand-in, which breaks every CAPHV that reads the status of
+  `ingress-expose`. The guard now reads the image of the running
+  `caphv-controller-manager` deployment first, then the provider object. It
+  recreates the stand-in only for the published v0.10.1 (repository
+  `cluster-api-provider-harvester`, registry mirrors accepted, never
+  `localhost/`), never for anything else (`localhost/caphv:<tag>`, fake
+  bench versions, `v1.10.0-test.N`, prereleases, unknown images, several
+  images, a rollout in progress). It removes only its own stand-in (label,
+  no other manager, uid precondition) when the running version is newer
+  than v0.10.1, prereleases included (a `v1.10.0-rc1` stand-in was kept
+  before). The manual repair follows the same rule (`caphv-version`).
 
 ## [2.11.1] - 2026-12-01 - Security fix for the shutdown and startup run as root, Longhorn replica rebuild restored after a slow cold boot, harvester-reports 0.3.0
 

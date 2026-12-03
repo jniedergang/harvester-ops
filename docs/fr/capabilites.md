@@ -2582,7 +2582,9 @@ Voir « Paquets d'artefacts et registres (2.6.0) » plus bas.
   seule, tracé dans l'Activité (`capi-shim-auto-repair:<cluster>`),
   dès que le fournisseur CAPHV est installé (même avant le premier cluster
   Cluster API) et hors mise à jour de Harvester, et le retire une fois CAPHV v1.10.0 installé (interrupteur
-  `capi.auto_repair_shim: false` dans `config.yaml`).
+  `capi.auto_repair_shim: false` dans `config.yaml`). Depuis la 2.11.2, elle juge d'abord l'image du
+  contrôleur CAPHV en marche : elle ne recrée le remplaçant que pour la v0.10.1 publiée, et retire le sien
+  pour une version en marche plus récente.
 - **Les restes d'une installation antérieure** à côté de Turtles (un second
   cœur Cluster API, des webhooks aux certificats expirés) sont repérés ; un
   administrateur peut les retirer depuis l'onglet Installation. Rien de ce
