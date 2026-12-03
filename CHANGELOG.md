@@ -48,7 +48,9 @@ This file summarises each minor release; per-patch detail lives in `git log`.
   `spec.domain.clock.timezone` on a cluster in 1.9.x, every section of the
   editor says that the setting is ignored (virt-launcher image without time
   zone data, the guest starts in UTC; harvester-reports rule
-  `WIN-CLOCK-UTC`) and how to fix it, with a tooltip, in five languages.
+  `WIN-CLOCK-UTC`) and how to fix it for the OS of the VM (label
+  `harvesterhci.io/os`: Windows, Linux, or both when unset), with a
+  tooltip, in five languages.
   The cluster version is read by `GET /api/clusters/<cluster>/vm-advisories`
   when the editor opens; other versions show nothing.
 

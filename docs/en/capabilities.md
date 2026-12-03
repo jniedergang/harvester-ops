@@ -1556,7 +1556,10 @@ Since 2.11.2 the VM editor warns, on every section, when the VM sets a time
 zone (`spec.domain.clock.timezone`) on Harvester 1.9.x: the virt-launcher
 image of these versions has no time zone data, so the setting is ignored
 and the guest clock runs in UTC (harvester-reports rule `WIN-CLOCK-UTC`).
-The fix is `RealTimeIsUniversal=1` in the Windows guest. Other versions
+The advice follows the OS of the VM (label `harvesterhci.io/os`): on
+Windows, `RealTimeIsUniversal=1` in the guest; on Linux, keep the hardware
+clock in UTC and set the time zone inside the guest (`timedatectl
+set-timezone`); with no OS set, both. Other versions
 show nothing; the version is read when the editor opens.
 
 GPU pages (vGPU, SR-IOV GPU, MIG) are not shipped: no GPU Harvester

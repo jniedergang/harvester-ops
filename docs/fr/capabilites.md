@@ -1718,8 +1718,11 @@ Depuis la 2.11.2, l'éditeur de VM avertit, sur chaque section, quand la VM
 pose un fuseau horaire (`spec.domain.clock.timezone`) sur Harvester 1.9.x :
 l'image virt-launcher de ces versions n'a pas de données de fuseaux, le
 réglage est donc ignoré et l'horloge de l'invité tourne en UTC (règle
-`WIN-CLOCK-UTC` de harvester-reports). Le remède est
-`RealTimeIsUniversal=1` dans l'invité Windows. Les autres versions ne
+`WIN-CLOCK-UTC` de harvester-reports). Le conseil suit l'OS de la VM
+(label `harvesterhci.io/os`) : sous Windows, `RealTimeIsUniversal=1` dans
+l'invité ; sous Linux, garder l'horloge matérielle en UTC et régler le
+fuseau dans l'invité (`timedatectl set-timezone`) ; sans OS déclaré, les
+deux. Les autres versions ne
 montrent rien ; la version est lue à l'ouverture de l'éditeur.
 
 Les pages GPU (vGPU, SR-IOV GPU, MIG) ne sont pas livrées : aucun GPU que

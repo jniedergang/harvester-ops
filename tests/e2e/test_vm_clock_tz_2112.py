@@ -50,3 +50,35 @@ def test_clock_tz_banner(context, flask_server, tz, version, shown):
         expect(ed.locator("[data-vm-clock-tz]")).to_be_visible()      # sur chaque section
     else:
         expect(banner).to_have_count(0)
+
+
+# revue 2.11.2 M-10 : conseil selon l'OS déclaré, fuseau rendu tel quel
+@pytest.mark.parametrize("os_label,tz,advice,never", [
+    ("windows", "Romance Standard Time", "RealTimeIsUniversal=1 in the Windows guest", "timedatectl"),
+    ("ubuntu", "Europe/Paris", "timedatectl set-timezone", "RealTimeIsUniversal"),
+    ("SLEs", "Europe/Paris", "timedatectl set-timezone", "RealTimeIsUniversal"),
+    (None, "Europe/Paris", "Windows: RealTimeIsUniversal=1; Linux:", None),
+    ("windows", "a$&b$1c$$d", "RealTimeIsUniversal", None),
+])
+def test_clock_tz_advice_by_os(context, flask_server, os_label, tz, advice, never):
+    page = context.new_page()
+    vm = copy.deepcopy(VM)
+    vm["spec"]["template"]["spec"]["domain"]["clock"] = {"timezone": tz, "timer": {}}
+    if os_label:
+        vm["metadata"]["labels"]["harvesterhci.io/os"] = os_label
+    page.route("**/api/vm/harv-fake/default/vm1", lambda r, q: r.fulfill(
+        status=200, content_type="application/json", body=json.dumps(vm)))
+    page.route("**/api/vms/*", lambda r, q: r.fulfill(status=200, content_type="application/json",
+                                                      body='{"vms": []}'))
+    page.route("**/api/clusters/harv-fake/vm-advisories", lambda r, q: r.fulfill(
+        status=200, content_type="application/json",
+        body=json.dumps({"cluster": "harv-fake", "harvester_version": "v1.9.1", "clock_timezone_ignored": True})))
+    boot(page, flask_server["base_url"])
+    page.evaluate("() => window.VMEdit.open('harv-fake','default','vm1')")
+    ed = page.locator(".floating-panel", has=page.locator(".vm-edit-nav")).last
+    banner = ed.locator("[data-vm-clock-tz]")
+    expect(banner).to_be_visible(timeout=8000)
+    text = banner.inner_text()
+    assert f"Time zone {tz} is set" in text and advice in text, text
+    if never:
+        assert never not in text, text
