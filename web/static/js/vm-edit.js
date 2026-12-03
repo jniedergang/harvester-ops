@@ -700,6 +700,7 @@ const VMEdit = (() => {
 
     let activeSection = 'general';
     let vmSpec = null;
+    let advisories = null;      // 2.11.2 : /api/clusters/<c>/vm-advisories
     const navBtns = panel.el.querySelectorAll('.vm-edit-nav button');
     const setActive = (id) => {
       activeSection = id;
@@ -716,7 +717,7 @@ const VMEdit = (() => {
       const sectionEl = document.createElement('section');
       sectionEl.className = 'vm-edit-section active';
       sectionEl.dataset.section = activeSection;
-      sectionEl.innerHTML = renderSectionHtml(activeSection, vmSpec, cluster);
+      sectionEl.innerHTML = clockTzBanner(vmSpec, advisories) + renderSectionHtml(activeSection, vmSpec, cluster);
       content.appendChild(sectionEl);
       wireSection(sectionEl, activeSection, cluster, namespace, name, () => vmSpec);
     };
@@ -734,8 +735,31 @@ const VMEdit = (() => {
       }
     };
     refreshers.set(panelId, refresh);
+    // 2.11.2 (point 366) : version du cluster lue une fois, sans bloquer
+    fetch(`/api/clusters/${enc(cluster)}/vm-advisories`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(a => { advisories = a; if (a && clockTimezone(vmSpec)) renderSection(); })
+      .catch(() => {});
     await refresh();
     return panel;
+  }
+
+  // 2.11.2 (point 366) : fuseau horaire posé sur une VM d'un cluster dont
+  // l'image virt-launcher n'a pas de données de fuseaux (Harvester 1.9.x) :
+  // ignoré, l'invité démarre en UTC (règle WIN-CLOCK-UTC de harvester-reports).
+  function clockTimezone(vm) {
+    const clock = ((((vm || {}).spec || {}).template || {}).spec || {}).domain?.clock || {};
+    return typeof clock.timezone === 'string' ? clock.timezone : '';
+  }
+
+  function clockTzBanner(vm, adv) {
+    const tz = clockTimezone(vm);
+    if (!tz || !adv || !adv.clock_timezone_ignored) return '';
+    const version = adv.harvester_version || '';
+    const text = tr('vm.edit.clockTz', 'Time zone {tz} is set on this VM, but Harvester {version} starts VMs in UTC: its virt-launcher image has no time zone data. Set RealTimeIsUniversal=1 in the Windows guest instead.')
+      .replace('{tz}', tz).replace('{version}', version);
+    const tip = tr('vm.edit.t.clockTz', 'spec.domain.clock.timezone is ignored on Harvester 1.9.x (virt-launcher image without tzdata). harvester-reports reports it as WIN-CLOCK-UTC.');
+    return `<p class="form-hint vm-edit-banner tip" data-vm-clock-tz data-tip="${esc(tip)}" title="${esc(tip)}">${Icons.svg('warn', { size: 14 })} ${esc(text)}</p>`;
   }
 
   // =========================================================================

@@ -44,6 +44,13 @@ This file summarises each minor release; per-patch detail lives in `git log`.
   error codes `guest_drivers_failed` and `exec_forbidden` (five languages),
   `drivers.csv` stored and downloadable (**Drivers (CSV)**),
   `harvester-audit run|check --guest-drivers`.
+- **VM editor warning for a time zone on Harvester 1.9.x.** When a VM sets
+  `spec.domain.clock.timezone` on a cluster in 1.9.x, every section of the
+  editor says that the setting is ignored (virt-launcher image without time
+  zone data, the guest starts in UTC; harvester-reports rule
+  `WIN-CLOCK-UTC`) and how to fix it, with a tooltip, in five languages.
+  The cluster version is read by `GET /api/clusters/<cluster>/vm-advisories`
+  when the editor opens; other versions show nothing.
 
 ### Fixed
 - **Activity lists log files by modification time**, newest first, no

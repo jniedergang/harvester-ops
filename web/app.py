@@ -4998,6 +4998,28 @@ def _cluster_join_url(cluster):
     return (f"https://[{vip}]:443" if ":" in vip else f"https://{vip}:443"), None
 
 
+# 2.11.2 (point 366) : Harvester 1.9.x lance les VMs avec une image
+# virt-launcher sans données de fuseaux (tzdata) : `spec.domain.clock.timezone`
+# y est ignoré et l'invité démarre en UTC (règle WIN-CLOCK-UTC de
+# harvester-reports 0.5.0 et plus, réglage `launcher_images_without_tzdata`,
+# vérifié en labo sur Harvester 1.9.1). L'éditeur de VM le dit pour ces
+# versions seulement.
+VM_TZ_IGNORED_VERSIONS = ("v1.9.x",)
+
+
+@app.route("/api/clusters/<cluster>/vm-advisories")
+@requires_auth
+@_rate_limit("60/minute")
+def api_cluster_vm_advisories(cluster):
+    """Avertissements de l'éditeur de VM liés à la version du cluster, lus à
+    l'ouverture de l'éditeur : {harvester_version, clock_timezone_ignored}."""
+    if cluster not in _visible_cluster_names():
+        return jsonify({"error": "unknown cluster"}), 404
+    version = _cluster_harvester_version(cluster)
+    ignored = bool(version) and any(_version_matches_glob(version, g) for g in VM_TZ_IGNORED_VERSIONS)
+    return jsonify({"cluster": cluster, "harvester_version": version or None, "clock_timezone_ignored": ignored})
+
+
 @app.route("/api/clusters/<cluster>/join-url")
 @requires_auth
 @_rate_limit("30/minute")

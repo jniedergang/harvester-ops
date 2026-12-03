@@ -1552,6 +1552,13 @@ refuses to give it back ("already in use with vm"). Harvester 1.9 rebuilds
 that annotation from the VM; the console does the same before disabling,
 and says so in the dock. A running VM's allocation always counts.
 
+Since 2.11.2 the VM editor warns, on every section, when the VM sets a time
+zone (`spec.domain.clock.timezone`) on Harvester 1.9.x: the virt-launcher
+image of these versions has no time zone data, so the setting is ignored
+and the guest clock runs in UTC (harvester-reports rule `WIN-CLOCK-UTC`).
+The fix is `RealTimeIsUniversal=1` in the Windows guest. Other versions
+show nothing; the version is read when the editor opens.
+
 GPU pages (vGPU, SR-IOV GPU, MIG) are not shipped: no GPU Harvester
 supports is on the benches, so nothing could be tried for real.
 
