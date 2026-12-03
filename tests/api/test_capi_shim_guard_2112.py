@@ -19,6 +19,14 @@ v0.10.637, image localhost/caphv:all1 » de test_plan_by_running_version
 préversion refusée au retrait -> cas v1.10.0-test.3 échoue ; contrôle de
 déroulement retiré -> test_rolling_out échoue ; contrôle retiré de
 repair_shim -> test_manual_repair_follows_the_same_rule échoue.
+
+Revue 2.11.2 : M-1, sans image lue l'objet fournisseur ne décide rien
+(mutation : verdict qui retombe sur l'objet fournisseur sans image ->
+test_nothing_until_the_running_image_is_read[rollout with provider v1.10.0]
+et test_nothing_when_deployments_are_unreadable échouent) ; M-2, registres
+locaux refusés comme officiels (mutations : `127.`, `[::1]`, `localhost:`
+ou la mise en minuscules retirés -> les lignes de test_verdict
+correspondantes échouent).
 """
 
 import sys
@@ -53,6 +61,18 @@ def running(kube, image, ns="caphv-system", generation=1, observed=1, updated=1,
     ("v0.10.1 pinned by digest too", f"{OFFICIAL}:v0.10.1@sha256:" + "a" * 64, "v0.10.1", "needs-shim"),
     ("localhost build tagged v0.10.1", "localhost/caphv:v0.10.1", "v0.10.1", "unknown"),
     ("localhost build of the same name", "localhost/cluster-api-provider-harvester:v0.10.1", "v0.10.1", "unknown"),
+    ("localhost registry with a port", "localhost:5000/rancher-sandbox/cluster-api-provider-harvester:v0.10.1",
+     "v0.10.1", "unknown"),
+    ("LOCALHOST in capitals", "LOCALHOST:5000/cluster-api-provider-harvester:v0.10.1", "v0.10.1", "unknown"),
+    ("loopback registry", "127.0.0.1:5000/rancher-sandbox/cluster-api-provider-harvester:v0.10.1", "v0.10.1",
+     "unknown"),
+    ("other loopback address", "127.1.2.3/cluster-api-provider-harvester:v0.10.1", "v0.10.1", "unknown"),
+    ("IPv6 loopback registry", "[::1]:5000/cluster-api-provider-harvester:v0.10.1", "v0.10.1", "unknown"),
+    ("IPv6 loopback without port", "[::1]/cluster-api-provider-harvester:v0.10.1", "v0.10.1", "unknown"),
+    ("registry whose name starts with localhost", "localhostregistry.example/x/cluster-api-provider-harvester:v0.10.1",
+     "v0.10.1", "needs-shim"),
+    ("mirror path containing localhost", "registry.example/localhost/cluster-api-provider-harvester:v0.10.1",
+     "v0.10.1", "needs-shim"),
     ("other repository tagged v0.10.1", "ghcr.io/x/other:v0.10.1", "v0.10.1", "unknown"),
     ("provider v0.10.637, image localhost/caphv:all1", "localhost/caphv:all1", "v0.10.637", "reads-traefik"),
     ("provider v0.10.1, image main build", "localhost/caphv:all1", "v0.10.1", "unknown"),
@@ -67,12 +87,57 @@ def running(kube, image, ns="caphv-system", generation=1, observed=1, updated=1,
     ("digest only, provider v0.10.1", f"{OFFICIAL}@sha256:" + "b" * 64, "v0.10.1", "unknown"),
     ("digest only, provider v1.10.0", f"{OFFICIAL}@sha256:" + "b" * 64, "v1.10.0", "reads-traefik"),
     ("no image, provider v0.10.1", None, "v0.10.1", "unknown"),
-    ("no image, provider v1.10.0", None, "v1.10.0", "reads-traefik"),
+    ("no image, provider v1.10.0", None, "v1.10.0", "unknown"),
     ("nothing known", None, None, "unknown"),
     ("latest tag, provider main", f"{OFFICIAL}:latest", "main", "unknown"),
 ])
 def test_verdict(label, image, provider, want):
     assert cs.caphv_shim_verdict(image, provider) == want, label
+
+
+class UnreadableDeployments(FakeKube):
+    def list(self, kind, ns=None, selector=None):
+        if kind == "deployments.apps":
+            raise cs.KubeError('deployments.apps is forbidden: User "x" cannot list resource "deployments"')
+        return super().list(kind, ns, selector)
+
+
+# revue 2.11.2 M-1 : tant que l'image en marche n'est pas lue, l'objet
+# fournisseur (même en v1.10.0, plus récent) ne décide rien
+@pytest.mark.parametrize("label,provider,setup,want_reason", [
+    ("rollout with provider v1.10.0", "v1.10.0",
+     lambda k: running(k, f"{OFFICIAL}:v1.10.0", generation=2, observed=1), "caphv-rolling-out"),
+    ("replicas updating with provider v1.10.0", "v1.10.0",
+     lambda k: running(k, f"{OFFICIAL}:v1.10.0", updated=0), "caphv-rolling-out"),
+    ("several images with provider v1.10.0", "v1.10.0",
+     lambda k: (running(k, f"{OFFICIAL}:v1.10.0"), running(k, "localhost/caphv:all1", name="b")),
+     "caphv-several-images"),
+    ("deployment missing with provider v1.10.0", "v1.10.0", lambda k: None, "caphv-deployment-not-found"),
+    ("deployment missing with provider v0.10.1", "v0.10.1", lambda k: None, "caphv-deployment-not-found"),
+    ("rollout with provider v0.10.1", "v0.10.1",
+     lambda k: running(k, f"{OFFICIAL}:v0.10.1", generation=3, observed=2), "caphv-rolling-out"),
+])
+@pytest.mark.parametrize("svc", [None, OURS], ids=["no shim", "our shim"])
+def test_nothing_until_the_running_image_is_read(tmp_path, label, provider, setup, want_reason, svc):
+    d = desc(tmp_path)
+    kube = FakeKube(traefik_ip="172.16.3.100", ingress_expose=svc)
+    installed(kube, provider, image=None)
+    clusters(kube, "apps/a")
+    setup(kube)
+    seen, step = steps()
+    plan = cs.shim_guard(kube, d["providers"], step)
+    assert plan["action"] is None and plan["reason"] == want_reason, (label, plan)
+    assert kube.created == [] and kube.deleted == []
+
+
+@pytest.mark.parametrize("svc", [None, OURS], ids=["no shim", "our shim"])
+def test_nothing_when_deployments_are_unreadable(tmp_path, svc):
+    d = desc(tmp_path)
+    kube = UnreadableDeployments(traefik_ip="172.16.3.100", ingress_expose=svc)
+    installed(kube, "v1.10.0", image=None)
+    plan = cs.shim_guard_plan(kube, d["providers"])
+    assert plan["action"] is None and plan["reason"] == "caphv-deployment-unreadable", plan
+    assert kube.created == [] and kube.deleted == []
 
 
 @pytest.mark.parametrize("label,provider,image,svc,want", [

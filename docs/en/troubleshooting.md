@@ -423,18 +423,23 @@ installed (it reads `rke2-traefik`), the same guard removes the stand-in
 (`capi-shim-auto-remove:<cluster>`), only if it still carries the console
 label, no other manager, and the uid just read.
 
-Since 2.11.2 the guard judges the CAPHV controller that **runs** (image of
-the `caphv-controller-manager` deployment) before the provider object, which
-a test bench can leave on another version. It recreates the stand-in only
+Since 2.11.2 the guard judges the CAPHV controller that **runs** before the
+provider object, which a test bench can leave on another version. The
+controller is the deployment of the provider namespace with the label
+`cluster.x-k8s.io/provider=infrastructure-harvester` (container `manager`).
+While its image cannot be read, the guard does nothing and the plan says
+why: `caphv-rolling-out` (rollout in progress), `caphv-several-images`,
+`caphv-deployment-not-found`, `caphv-deployment-unreadable`. The provider
+object is not read in their place. The guard recreates the stand-in only
 when the running image is the published v0.10.1 (repository
-`cluster-api-provider-harvester`, a registry mirror is fine, never
-`localhost/`). It removes its own stand-in when the running version is newer
+`cluster-api-provider-harvester`, a registry mirror is fine, never a local
+registry: `localhost`, `localhost:<port>`, `127.*` or `[::1]` as first path
+component). It removes its own stand-in when the running version is newer
 than v0.10.1: the image tag when it is a version (`v1.10.0-test.3` counts),
-else the provider object. Anything else (a `localhost/caphv:<tag>` build
-under a provider object at v0.10.1, several images, a rollout in progress)
-does nothing; the plan says why (`caphv-version-unknown`,
-`caphv-several-images`, `caphv-rolling-out`). The manual **Repair** follows
-the same rule and refuses (`caphv-version`).
+else the provider object (tag `latest`, digest alone). Anything else (a
+`localhost/caphv:<tag>` build under a provider object at v0.10.1) does
+nothing (`caphv-version-unknown`). The manual **Repair** follows the same
+rule and refuses (`caphv-version`).
 
 Kill-switch, without restart: `capi: {auto_repair_shim: false}` in
 `config.yaml`. Only a real `false` turns it off; any other value is logged

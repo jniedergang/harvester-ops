@@ -444,13 +444,17 @@ def caphv_reads_traefik(version):
 # qui casse toute version qui lit le statut d'ingress-expose. Règle :
 # - recréer seulement pour une version publiée connue EXACTEMENT, lue sur
 #   l'étiquette de l'image en marche (CAPHV_SHIM_RELEASES ; un miroir de
-#   registre est accepté, jamais `localhost/`) ;
+#   registre est accepté, jamais un registre local : premier composant
+#   `localhost`, `localhost:<port>`, `127.*` ou `[::1]`) ;
+# - rien tant que l'image en marche n'est pas lue (déploiement en cours de
+#   déroulement, plusieurs images, déploiement introuvable ou illisible) :
+#   l'objet fournisseur n'est jamais lu à sa place (revue 2.11.2 M-1) ;
 # - retirer NOTRE service (étiquette, aucun autre gestionnaire, uid en
 #   précondition) quand la version en marche est plus récente que v0.10.1 :
-#   étiquette de l'image si elle est une version, sinon version de l'objet
-#   fournisseur ; une préversion (v1.10.0-test.N) compte pour sa version ;
-# - sinon (étiquette illisible et objet fournisseur absent, image inconnue,
-#   plusieurs images, déploiement en cours de déroulement) : rien.
+#   étiquette de l'image si elle est une version, sinon (étiquette `latest`,
+#   `all1`, empreinte seule) version de l'objet fournisseur ; une
+#   préversion (v1.10.0-test.N) compte pour sa version ;
+# - sinon (étiquette illisible et objet fournisseur sans version) : rien.
 CAPHV_SHIM_RELEASES = ("v0.10.1",)
 CAPHV_LAST_SHIM = (0, 10, 1)
 CAPHV_IMAGE_NAME = "cluster-api-provider-harvester"
@@ -467,6 +471,18 @@ def _image_parts(image):
     if colon > slash:
         return ref[:colon], ref[colon + 1:]
     return ref, ""
+
+
+def _local_registry(repo):
+    """Vrai si le premier composant du dépôt désigne un registre local
+    (`localhost`, `localhost:5000`, `127.0.0.1:5000`, `[::1]:5000`) : une
+    image construite ou poussée sur la machine n'est jamais une version
+    publiée, quelle que soit son étiquette."""
+    if "/" not in repo:
+        return False
+    host = repo.split("/", 1)[0].lower()
+    return (host == "localhost" or host.startswith("localhost:") or host.startswith("127.")
+            or host == "[::1]" or host.startswith("[::1]:"))
 
 
 def _any_version(v):
@@ -507,12 +523,16 @@ def caphv_running_image(kube, namespace="caphv-system"):
 def caphv_shim_verdict(image, provider_version):
     """Ce que la version de CAPHV en marche demande : `needs-shim` (version
     publiée connue exactement, lue sur l'image), `reads-traefik` (plus
-    récente que v0.10.1 : notre service la casse) ou `unknown`."""
+    récente que v0.10.1 : notre service la casse) ou `unknown`. Sans image
+    lue : `unknown`, la version de l'objet fournisseur ne sert qu'à dater
+    une image dont l'étiquette n'est pas une version."""
+    if not image:
+        return "unknown"
     repo, tag = _image_parts(image)
-    official = repo.rsplit("/", 1)[-1] == CAPHV_IMAGE_NAME and not repo.startswith("localhost/")
-    if image and official and tag in CAPHV_SHIM_RELEASES:
+    official = repo.rsplit("/", 1)[-1] == CAPHV_IMAGE_NAME and not _local_registry(repo)
+    if official and tag in CAPHV_SHIM_RELEASES:
         return "needs-shim"
-    v = _any_version(tag) if image else None
+    v = _any_version(tag)
     if v is None:
         v = _any_version(provider_version)
     if v is not None and v > CAPHV_LAST_SHIM:
@@ -526,7 +546,9 @@ def shim_guard_plan(kube, wanted=()):
     "clusters"}.
 
     2.11.2 : la version en marche est lue d'abord sur l'image du contrôleur
-    (caphv_running_image, caphv_shim_verdict).
+    (caphv_running_image, caphv_shim_verdict) ; tant qu'elle n'est pas lue
+    (déroulement, plusieurs images, déploiement introuvable ou illisible),
+    rien n'est fait, quelle que soit la version de l'objet fournisseur.
     - `remove` : CAPHV en marche plus récent que v0.10.1, et le service de
       la console encore là (étiquette SHIM_LABEL, aucun autre gestionnaire).
     - `repair` : image en marche d'une version publiée connue exactement
@@ -552,6 +574,8 @@ def shim_guard_plan(kube, wanted=()):
     # 2.11.2 (point 368) : l'image en marche d'abord, l'objet fournisseur ensuite
     image, why = caphv_running_image(kube, caphv.get("namespace") or "caphv-system")
     out["caphv_image"] = image
+    # revue M-1 : sans image lue (why), le verdict est `unknown` et la raison
+    # est celle de la lecture ; l'objet fournisseur ne décide jamais seul
     verdict = caphv_shim_verdict(image, caphv["version"])
     if verdict == "unknown":
         out["reason"] = why or "caphv-version-unknown"

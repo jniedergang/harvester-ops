@@ -94,16 +94,22 @@ This file summarises each minor release; per-patch detail lives in `git log`.
   `localhost/caphv:<tag>`) under a provider object left at v0.10.1, then at
   a fake `v0.10.NNN` version; the guard read the provider object and
   recreated the stand-in, which breaks every CAPHV that reads the status of
-  `ingress-expose`. The guard now reads the image of the running
-  `caphv-controller-manager` deployment first, then the provider object. It
-  recreates the stand-in only for the published v0.10.1 (repository
-  `cluster-api-provider-harvester`, registry mirrors accepted, never
-  `localhost/`), never for anything else (`localhost/caphv:<tag>`, fake
-  bench versions, `v1.10.0-test.N`, prereleases, unknown images, several
-  images, a rollout in progress). It removes only its own stand-in (label,
-  no other manager, uid precondition) when the running version is newer
-  than v0.10.1, prereleases included (a `v1.10.0-rc1` stand-in was kept
-  before). The manual repair follows the same rule (`caphv-version`).
+  `ingress-expose`. The guard now reads the image of the running CAPHV
+  controller first: the deployment of the provider namespace selected by
+  the label `cluster.x-k8s.io/provider=infrastructure-harvester`, container
+  `manager`. While that image is not read (rollout in progress, several
+  images, deployment missing or unreadable), the guard does nothing and
+  says why, whatever the version of the provider object. The provider
+  object only dates an image whose tag is not a version (`latest`, a
+  digest alone). The guard recreates the stand-in only for the published
+  v0.10.1 (repository `cluster-api-provider-harvester`, registry mirrors
+  accepted, never a local registry: first path component `localhost`,
+  `localhost:<port>`, `127.*` or `[::1]`), never for anything else
+  (`localhost/caphv:<tag>`, fake bench versions, `v1.10.0-test.N`,
+  prereleases, unknown images). It removes only its own stand-in (label, no
+  other manager, uid precondition) when the running version is newer than
+  v0.10.1, prereleases included (a `v1.10.0-rc1` stand-in was kept before).
+  The manual repair follows the same rule (`caphv-version`).
 
 ### Tests
 - `tests/api/test_reports_rights_2112.py`: the kind-to-rules table case by

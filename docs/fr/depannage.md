@@ -439,18 +439,23 @@ toutes les 15 minutes. Quand CAPHV v1.10.0 ou plus est installé (il lit
 (`capi-shim-auto-remove:<cluster>`), seulement s'il porte encore l'étiquette
 de la console, aucun autre gestionnaire, et l'uid tout juste lu.
 
-Depuis la 2.11.2, la garde juge le contrôleur CAPHV **en marche** (image du
-déploiement `caphv-controller-manager`) avant l'objet fournisseur, qu'un
-banc d'essai peut laisser sur une autre version. Elle ne recrée le
-remplaçant que si l'image en marche est la v0.10.1 publiée (dépôt
-`cluster-api-provider-harvester`, un miroir de registre convient, jamais
-`localhost/`). Elle retire son propre remplaçant quand la version en marche
-est plus récente que v0.10.1 : l'étiquette de l'image si c'est une version
-(`v1.10.0-test.3` compte), sinon l'objet fournisseur. Tout le reste (un
-build `localhost/caphv:<tag>` sous un objet fournisseur en v0.10.1,
-plusieurs images, un déroulement en cours) ne fait rien ; le plan dit
-pourquoi (`caphv-version-unknown`, `caphv-several-images`,
-`caphv-rolling-out`). La **Réparation** à la main suit la même règle et
+Depuis la 2.11.2, la garde juge le contrôleur CAPHV **en marche** avant
+l'objet fournisseur, qu'un banc d'essai peut laisser sur une autre version.
+Le contrôleur est le déploiement du namespace du fournisseur qui porte
+l'étiquette `cluster.x-k8s.io/provider=infrastructure-harvester` (conteneur
+`manager`). Tant que son image ne peut pas être lue, la garde ne fait rien
+et le plan dit pourquoi : `caphv-rolling-out` (déroulement en cours),
+`caphv-several-images`, `caphv-deployment-not-found`,
+`caphv-deployment-unreadable`. L'objet fournisseur n'est pas lu à sa place.
+Elle ne recrée le remplaçant que si l'image en marche est la v0.10.1 publiée
+(dépôt `cluster-api-provider-harvester`, un miroir de registre convient,
+jamais un registre local : `localhost`, `localhost:<port>`, `127.*` ou
+`[::1]` en premier composant). Elle retire son propre remplaçant quand la
+version en marche est plus récente que v0.10.1 : l'étiquette de l'image si
+c'est une version (`v1.10.0-test.3` compte), sinon l'objet fournisseur
+(étiquette `latest`, empreinte seule). Tout le reste (un build
+`localhost/caphv:<tag>` sous un objet fournisseur en v0.10.1) ne fait rien
+(`caphv-version-unknown`). La **Réparation** à la main suit la même règle et
 refuse (`caphv-version`).
 
 Interrupteur d'arrêt, sans redémarrage : `capi: {auto_repair_shim: false}`
