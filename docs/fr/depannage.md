@@ -1103,10 +1103,22 @@ faire lancer l'audit par un administrateur. Vu sur harv1 avec une identité
 déléguée limitée à `default` : 5 `read_failed`, 0 VM, 17 règles sans rien
 d'évalué ; le rapport l'a dit et a été rangé **Non lu**.
 
+### Nouvelles règles non évaluables après une mise à jour (`read_failed` sur certaines sortes)
+
+Le compte d'audit a été posé pour une version plus ancienne de
+harvester-reports. Son rôle ne couvre pas les sortes lues depuis (migrations
+d'instances, demandes de volume, classes de stockage, sauvegardes,
+configurations VLAN, réseaux de cluster, Longhorn, pods du lanceur) :
+chacune est un `Forbidden` et les règles qui en ont besoin ne sont pas
+évaluables. Réappliquez `examples/rbac-readonly.yaml` de la version
+embarquée par la console (0.7.0 en 2.11.2) à chaque mise à jour de
+harvester-reports, et `examples/rbac-guest-drivers.yaml` si les pilotes
+invités sont relevés.
+
 ### Un audit prend des minutes sur un cluster
 
 Un cluster dont le serveur d'API accepte la connexion mais ne répond jamais
-coûte six fois `kubectl_timeout_s` (une par sorte lue : 6 minutes avec le
+coûte quinze fois `kubectl_timeout_s` (une par sorte lue : 15 minutes avec le
 défaut de 60 s) avant d'être dit `read_timeout`. Baisser
 `kubectl_timeout_s` dans `<état>/reports-settings.json` (10 s au moins, relu
 à chaque lancement), ou laisser ce cluster de côté. `run_timeout_min` (30)

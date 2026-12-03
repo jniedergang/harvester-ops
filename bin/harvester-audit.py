@@ -3,12 +3,13 @@
 (harvester-reports), rangés dans le répertoire d'état de la console.
 
     harvester-audit check  (--cluster NOM [--kubeconfig F])... [--json] [--deadline S]
-    harvester-audit run    (--cluster NOM [--kubeconfig F])... [--no-guest]
+                           [--no-guest] [--guest-drivers]
+    harvester-audit run    (--cluster NOM [--kubeconfig F])... [--no-guest] [--guest-drivers]
                            [--config F] [--label TEXTE] [--out DIR] [--no-store]
                            [--author LOGIN --role R --mode M] [--report-id ar-...] [--id=<action>]
     harvester-audit run    --bundle CHEMIN --cluster-name NOM [...]
     harvester-audit list   [--scope SCOPE_ID] [--json]
-    harvester-audit export --id ar-... --file report.html|report.json|vms.csv|findings.csv --out F
+    harvester-audit export --id ar-... --file report.html|report.json|vms.csv|findings.csv|drivers.csv --out F
     harvester-audit delete --id ar-... [--action-id=<action>]
 
 `--kubeconfig` suit le `--cluster` qui le précède ; sans lui, le kubeconfig
@@ -163,22 +164,105 @@ def reachable(kc, timeout=2.0, deadline=_NO_DEADLINE):
         return False
 
 
-def can_list(kc, timeout=10, deadline=_NO_DEADLINE):
-    """{sorte: True/False} : `kubectl auth can-i list <sorte> -A` ; une
-    sorte non demandée avant l'échéance compte comme non lisible."""
-    out = {}
-    for kind, res in ar.KINDS.items():
-        if deadline.passed():
-            out[kind] = False
-            continue
-        try:
-            p = subprocess.run(["kubectl", "--kubeconfig", kc, "auth", "can-i", "list", res, "-A"],
-                               capture_output=True, text=True, timeout=max(0.5, deadline.left(timeout)),
-                               env=_kubectl_env())
-            out[kind] = p.stdout.strip() == "yes"
-        except (OSError, subprocess.SubprocessError):
-            out[kind] = False
-    return out
+# 2.11.2 (point 371) : les droits se demandent par SelfSubjectAccessReview
+# (`kubectl create -f -` d'un objet jamais rangé), pas par `kubectl auth
+# can-i` : celui-ci résout la ressource par la découverte de l'API et répond
+# « non » à tort pour la sous-ressource guestosinfo sur Kubernetes 1.36 (le
+# groupe subresources.kubevirt.io ne publie que la forme sous-ressource), et
+# `can-i create pods/exec` vérifie un pod nommé « exec ». La revue nomme le
+# groupe, la ressource et la sous-ressource, sans découverte (même méthode
+# que harvester-reports 0.7.0, access.py).
+SSAR_ARGS = ["create", "--validate=false", "-f", "-", "-o", "json"]
+GUEST_INFO_RIGHT = ("get", "subresources.kubevirt.io", "virtualmachineinstances", "guestosinfo")
+EXEC_VERBS = ("create", "get")          # SPDY (POST) ou WebSocket (GET) : les deux, comme la bibliothèque
+SSAR_WORKERS = 6
+EXEC_NAMESPACES_MAX = 50
+
+
+def ssar_body(verb, group, resource, subresource="", namespace=""):
+    """La SelfSubjectAccessReview d'un droit (groupe "" = API de base)."""
+    attrs = {"group": group, "resource": resource, "verb": verb}
+    if subresource:
+        attrs["subresource"] = subresource
+    if namespace:
+        attrs["namespace"] = namespace
+    return {"apiVersion": "authorization.k8s.io/v1", "kind": "SelfSubjectAccessReview",
+            "spec": {"resourceAttributes": attrs}}
+
+
+def _split(resource):
+    """`nom.groupe` -> (groupe, nom) ; `nodes` -> ("", "nodes")."""
+    name, _, group = resource.partition(".")
+    return group, name
+
+
+def can_i(kc, verb, group, resource, subresource="", namespace="", timeout=10, deadline=_NO_DEADLINE):
+    """Vrai si la revue répond `allowed`, faux sinon (refus, erreur,
+    réponse illisible, échéance passée)."""
+    if deadline.passed():
+        return False
+    try:
+        p = subprocess.run(["kubectl", "--kubeconfig", kc, *SSAR_ARGS],
+                           input=json.dumps(ssar_body(verb, group, resource, subresource, namespace)),
+                           capture_output=True, text=True, timeout=max(0.5, deadline.left(timeout)),
+                           env=_kubectl_env())
+        allowed = ((json.loads(p.stdout or "{}").get("status") or {}).get("allowed"))
+    except (OSError, subprocess.SubprocessError, ValueError, AttributeError):
+        return False
+    return p.returncode == 0 and allowed is True
+
+
+def can_list(kc, timeout=10, deadline=_NO_DEADLINE, guest=True):
+    """{sorte: True/False} : `list` de chaque sorte lue, sur tout le
+    cluster, et (`guest`) `get` de guestosinfo (ar.GUEST_INFO) ; une sorte
+    non demandée avant l'échéance compte comme non lisible."""
+    from concurrent.futures import ThreadPoolExecutor
+    asks = [(kind, ("list",) + _split(res) + ("",)) for kind, res in ar.KINDS.items()]
+    if guest:
+        verb, group, res, sub = GUEST_INFO_RIGHT
+        asks.append((ar.GUEST_INFO, (verb, group, res, sub)))
+    with ThreadPoolExecutor(max_workers=SSAR_WORKERS) as pool:
+        answers = list(pool.map(lambda a: can_i(kc, *a[1], timeout=timeout, deadline=deadline), asks))
+    return {kind: ok for (kind, _), ok in zip(asks, answers)}
+
+
+def vm_namespaces(kc, timeout=10, deadline=_NO_DEADLINE):
+    """Namespaces qui portent des VMs (liste triée), ou None si illisible."""
+    if deadline.passed():
+        return None
+    try:
+        p = subprocess.run(["kubectl", "--kubeconfig", kc, "get", "virtualmachines.kubevirt.io", "-A", "-o",
+                            "jsonpath={range .items[*]}{.metadata.namespace}{\"\\n\"}{end}"],
+                           capture_output=True, text=True, timeout=max(0.5, deadline.left(timeout)),
+                           env=_kubectl_env())
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if p.returncode != 0:
+        return None
+    return sorted({ln.strip() for ln in p.stdout.splitlines() if ln.strip()})
+
+
+def exec_rights(kc, timeout=10, deadline=_NO_DEADLINE):
+    """Droit pods/exec (`create` et `get`) par namespace de VMs, comme le
+    pose examples/rbac-guest-drivers.yaml (un RoleBinding par namespace) :
+    {"state": "yes"|"partial"|"no"|"unknown", "namespaces": n,
+    "missing": [namespaces sans le droit]}. Au-delà de
+    EXEC_NAMESPACES_MAX namespaces, les premiers seuls sont vérifiés."""
+    from concurrent.futures import ThreadPoolExecutor
+    nss = vm_namespaces(kc, timeout, deadline)
+    if nss is None:
+        return {"state": "unknown", "namespaces": 0, "missing": []}
+    if not nss:
+        return {"state": "yes", "namespaces": 0, "missing": []}
+    checked = nss[:EXEC_NAMESPACES_MAX]
+
+    def one(ns):
+        return all(can_i(kc, v, "", "pods", "exec", ns, timeout=timeout, deadline=deadline) for v in EXEC_VERBS)
+    with ThreadPoolExecutor(max_workers=SSAR_WORKERS) as pool:
+        oks = list(pool.map(one, checked))
+    missing = [ns for ns, ok in zip(checked, oks) if not ok]
+    state = "no" if len(missing) == len(checked) else "partial" if missing else "yes"
+    return {"state": state, "namespaces": len(nss), "missing": missing}
 
 
 def _resolve(args):
@@ -213,20 +297,29 @@ def _resolve(args):
 CHECK_WORKERS = 4
 
 
-def _check_one(c, deadline):
+def _check_one(c, deadline, guest=True, drivers=False):
     row = {"cluster": c["name"], "reachable": False, "can_list": {}, "not_evaluable": [], "warnings": []}
+    if drivers:
+        row["exec"] = {"state": "unknown", "namespaces": 0, "missing": []}
     if c["failed"]:
         row["warnings"].append(c["failed"])
     elif not reachable(c["kc"], deadline=deadline):
         row["warnings"].append("check_timeout" if deadline.passed() else "cluster_unreachable")
     else:
         row["reachable"] = True
-        row["can_list"] = can_list(c["kc"], timeout=5 if deadline.end is not None else 10, deadline=deadline)
+        t = 5 if deadline.end is not None else 10
+        row["can_list"] = can_list(c["kc"], timeout=t, deadline=deadline, guest=guest)
+        if drivers:
+            row["exec"] = exec_rights(c["kc"], timeout=t, deadline=deadline)
+            row["can_list"][ar.GUEST_EXEC] = row["exec"]["state"] == "yes"
         if deadline.passed() and not all(row["can_list"].values()):
             row["warnings"].append("check_timeout")
-        elif not all(row["can_list"].values()):
+        elif not all(v for k, v in row["can_list"].items() if k != ar.GUEST_EXEC):
             row["warnings"].append("partial_rights")
-    row["not_evaluable"] = ar.not_evaluable(row["can_list"] or {k: False for k in ar.KINDS})
+        if drivers and row["exec"]["state"] != "yes" and "check_timeout" not in row["warnings"]:
+            row["warnings"].append("exec_forbidden")
+    can = row["can_list"] or dict({k: False for k in ar.KINDS}, **{ar.GUEST_INFO: False, ar.GUEST_EXEC: False})
+    row["not_evaluable"] = ar.not_evaluable(can, guest=guest, drivers=drivers)
     return row
 
 
@@ -238,7 +331,8 @@ def cmd_check(args):
     deadline = _Deadline(args.deadline) if args.deadline else _NO_DEADLINE
     clusters = _resolve(args)
     with ThreadPoolExecutor(max_workers=max(1, min(CHECK_WORKERS, len(clusters)))) as pool:
-        out = list(pool.map(lambda c: _check_one(c, deadline), clusters))
+        out = list(pool.map(lambda c: _check_one(c, deadline, guest=not args.no_guest,
+                                                 drivers=args.guest_drivers), clusters))
     if args.json:
         print(json.dumps({"clusters": out}))
     else:
@@ -277,9 +371,13 @@ def _audit_all(args, conf):
         elif not c.get("bundle") and not reachable(c["kc"]):
             d = ar.failed_cluster(c["name"], "cluster_unreachable", "the API server did not answer within 2 s")
         else:
+            drivers, refused = _drivers_precheck(args, c, sid)
             d = ar.audit_cluster(c["name"], kubeconfig=c["kc"], bundle=c.get("bundle"),
                                  guest=not args.no_guest, config=args.config, timeout=conf["kubectl_timeout_s"],
-                                 progress=_progress(c["name"]), work_dir=os.environ.get("HARVESTER_OPS_WORK_DIR"))
+                                 progress=_progress(c["name"]), work_dir=os.environ.get("HARVESTER_OPS_WORK_DIR"),
+                                 guest_drivers=drivers)
+            if refused:
+                d.setdefault("errors", []).append(refused)
         state = ar.cluster_state(d)
         codes = sorted({e["code"] for e in d.get("errors") or []})
         msg = f"{len(d.get('vms') or [])} VMs, {len(d.get('findings') or [])} findings"
@@ -288,6 +386,28 @@ def _audit_all(args, conf):
         step(sid, "error" if state == "error" else "done", msg)
         results.append(d)
     return results
+
+
+def _drivers_precheck(args, c, sid):
+    """2.11.2 (point 369) : collecte des pilotes invités demandée. Avant la
+    lecture du cluster, le droit pods/exec (`create` et `get`) est demandé
+    par SelfSubjectAccessReview dans chaque namespace de VMs : refusé
+    partout, la collecte n'est pas tentée et le cluster porte l'erreur
+    `exec_forbidden` ; accordé en partie ou illisible, la bibliothèque
+    essaie et s'arrête d'elle-même dans un namespace refusé. Rend
+    (collecter ?, erreur à ajouter ou None)."""
+    if not getattr(args, "guest_drivers", False) or c.get("bundle"):
+        return False, None
+    r = exec_rights(c["kc"])
+    if r["state"] == "no":
+        msg = (f"guest drivers not collected: pods/exec (create, get) is not granted in any of the "
+               f"{r['namespaces']} VM namespaces; re-apply examples/rbac-guest-drivers.yaml")
+        step(sid, "running", f"drivers: {msg}")
+        return False, {"code": "exec_forbidden", "message": msg, "kind": "VirtualMachineInstance"}
+    if r["state"] == "partial":
+        step(sid, "running", f"drivers: pods/exec missing in {len(r['missing'])} of {r['namespaces']} VM "
+                             f"namespaces ({', '.join(r['missing'][:5])})")
+    return True, None
 
 
 def _audit_with_notes(args, conf):
@@ -328,6 +448,8 @@ def cmd_run(args):
         names = [c["name"] for c in args.clusters]
     if args.no_store and not args.out:
         raise SystemExit("--no-store needs --out")
+    if args.guest_drivers and args.bundle:
+        raise SystemExit("--guest-drivers needs a live cluster, not --bundle")
     if args.out:
         # 2.11.0 : vérifié avant toute lecture, pas après l'audit de tous les clusters
         try:
@@ -366,7 +488,7 @@ def cmd_run(args):
     meta = {"created_at": result.get("generated_at") or "", "author": args.author or _cli_author(),
             "role": args.role or "admin", "mode": args.mode or "cli", "clusters": names, "scope": scope,
             "scope_id": scope_id, "guest": not args.no_guest, "label": (args.label or "")[:80],
-            "summary": summ, "action_id": args.id or None, "tool_version": summ["tool_version"] or version or "",
+            "summary": summ, "action_id": args.id or None, "guest_drivers": bool(args.guest_drivers), "tool_version": summ["tool_version"] or version or "",
             "library_mode": mode, "schema_version": ar.SCHEMA_VERSION,
             "source": "bundle" if args.bundle else "live", "identities": {}}
     if degraded:
@@ -493,6 +615,9 @@ def main(argv=None):
     parsers.append(sp)
     clusters(sp)
     sp.add_argument("--json", action="store_true")
+    sp.add_argument("--no-guest", action="store_true", help="the guest OS info right is not needed")
+    sp.add_argument("--guest-drivers", action="store_true",
+                    help="also check pods/exec in each VM namespace (guest driver collection)")
     sp.add_argument("--deadline", type=float, metavar="SECONDS",
                     help="answer within this time; what did not answer is reported as check_timeout")
     sp.set_defaults(fn=cmd_check)
@@ -503,6 +628,8 @@ def main(argv=None):
     sp.add_argument("--bundle")
     sp.add_argument("--cluster-name")
     sp.add_argument("--no-guest", action="store_true")
+    sp.add_argument("--guest-drivers", action="store_true",
+                    help="collect the guest device drivers through the guest agent (needs pods/exec)")
     sp.add_argument("--config")
     sp.add_argument("--label")
     sp.add_argument("--out")

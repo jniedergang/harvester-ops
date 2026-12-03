@@ -24770,7 +24770,8 @@ REPORT_DELETE_PREFIX = "report-delete:"
 REPORT_CSP = ("default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; "
               "form-action 'none'; frame-ancestors 'self'; sandbox allow-popups allow-popups-to-escape-sandbox")
 REPORT_TYPES = {"report.html": "text/html; charset=utf-8", "report.json": "application/json",
-                "vms.csv": "text/csv; charset=utf-8", "findings.csv": "text/csv; charset=utf-8"}
+                "vms.csv": "text/csv; charset=utf-8", "findings.csv": "text/csv; charset=utf-8",
+                "drivers.csv": "text/csv; charset=utf-8"}
 _REPORT_RUNNING = ("starting", "running")
 
 
@@ -24901,21 +24902,48 @@ def api_reports_list():
                     "mode": _reports_mode()})
 
 
+def _reports_flags(body):
+    """`guest` et `guest_drivers` du corps : (guest, drivers, None) ou
+    (None, None, réponse). 2.11.2 (point 369) : la collecte des pilotes
+    invités (exec dans les pods virt-launcher) est réservée à
+    l'administrateur, contrôlé ici, côté serveur."""
+    guest = body.get("guest")
+    if guest is not None and not isinstance(guest, bool):
+        return None, None, (jsonify({"error": "guest expects true or false", "code": "invalid-guest"}), 400)
+    drivers = body.get("guest_drivers", False)
+    if not isinstance(drivers, bool):
+        return None, None, (jsonify({"error": "guest_drivers expects true or false",
+                                     "code": "invalid-guest-drivers"}), 400)
+    if drivers and current_role() != "admin":
+        return None, None, (jsonify({"error": "guest driver collection is reserved to administrators",
+                                     "code": "admin-required"}), 403)
+    return guest, drivers, None
+
+
 @app.route("/api/reports/check", methods=["POST"])
 @requires_auth
 @_rate_limit("20 per minute")
 def api_reports_check():
     """Vérification préalable, lecture seule, aucune action : par cluster,
-    joignable, droits de liste de la personne, règles non évaluables."""
-    names, err = _reports_clusters(request.get_json(silent=True) or {})
+    joignable, droits de la personne (SelfSubjectAccessReview, 2.11.2),
+    règles non évaluables ; `guest_drivers` (administrateur) : droit
+    pods/exec par namespace de VMs."""
+    body = request.get_json(silent=True) or {}
+    names, err = _reports_clusters(body)
     if err:
         return err
+    guest, drivers, err = _reports_flags(body if isinstance(body, dict) else {})
+    if err:
+        return err
+    if guest is None:
+        guest = _rstore.settings(_state_dir())["guest_default"]
     cmd = _audit_cmd("check")
     if cmd is None:
         return jsonify({"error": f"{AUDIT_SCRIPT} not deployed"}), 503
     kcs, failed, _who = _reports_kubeconfigs(names)
     try:
         proc = subprocess.run(cmd + _audit_cluster_args(names, kcs, failed)
+                              + ([] if guest else ["--no-guest"]) + (["--guest-drivers"] if drivers else [])
                               + ["--json", f"--deadline={REPORTS_CHECK_DEADLINE_S}"], capture_output=True,
                               text=True, timeout=REPORTS_CHECK_TIMEOUT_S)
         rows = json.loads(proc.stdout).get("clusters") or []
@@ -24923,8 +24951,8 @@ def api_reports_check():
         return jsonify({"error": "the check took too long", "code": "check-timeout"}), 504
     except (OSError, ValueError, AttributeError):
         return jsonify({"error": "the check failed", "code": "check-failed"}), 502
-    return jsonify({"mode": _reports_mode(), "clusters": [
-        {k: r.get(k) for k in ("cluster", "reachable", "can_list", "not_evaluable", "warnings")} for r in rows]})
+    keys = ("cluster", "reachable", "can_list", "not_evaluable", "warnings") + (("exec",) if drivers else ())
+    return jsonify({"mode": _reports_mode(), "clusters": [{k: r.get(k) for k in keys} for r in rows]})
 
 
 def _reports_busy_rule(author, conf):
@@ -24999,8 +25027,8 @@ def _report_timeout_watch(run, minutes):
 @requires_auth
 @_rate_limit("6 per minute")
 def api_reports_run():
-    """Lance un audit : {clusters: [1 à 20], guest: bool, label?: texte}.
-    Réponse 202 {action_id, report_id}."""
+    """Lance un audit : {clusters: [1 à 20], guest: bool, guest_drivers?:
+    bool (administrateur), label?: texte}. Réponse 202 {action_id, report_id}."""
     body = request.get_json(silent=True)
     if not isinstance(body, dict):
         return jsonify({"error": "a JSON object is expected"}), 400
@@ -25011,9 +25039,9 @@ def api_reports_run():
     if not isinstance(label, str) or len(label) > REPORTS_LABEL_MAX or any(ord(c) < 32 for c in label):
         return jsonify({"error": f"label expects a text of {REPORTS_LABEL_MAX} characters at most",
                         "code": "invalid-label"}), 400
-    guest = body.get("guest")
-    if guest is not None and not isinstance(guest, bool):
-        return jsonify({"error": "guest expects true or false", "code": "invalid-guest"}), 400
+    guest, drivers, err = _reports_flags(body)
+    if err:
+        return err
     cmd = _audit_cmd("run")
     if cmd is None:
         return jsonify({"error": f"{AUDIT_SCRIPT} not deployed"}), 503
@@ -25026,7 +25054,8 @@ def api_reports_run():
     kcs, failed, who = _reports_kubeconfigs(names)
     rid = _rstore.new_id()
     cmd = (cmd + _audit_cluster_args(names, kcs, failed)
-           + ([] if guest else ["--no-guest"]) + ([f"--label={label}"] if label else [])
+           + ([] if guest else ["--no-guest"]) + (["--guest-drivers"] if drivers else [])
+           + ([f"--label={label}"] if label else [])
            + ["--author", author, "--role", role, "--mode", mode, "--report-id", rid]
            + [f"--identity={n}={w}" for n, w in who.items() if w])
     match, why = _reports_busy_rule(author, conf)
@@ -25036,7 +25065,8 @@ def api_reports_run():
         run.required_role = "viewer"
         run.kill_grace = 20
         run.cancel_waits = True                 # l'outil sort, la console range le statut
-        run.result = {"report_id": rid, "author": author, "clusters": names, "mode": mode}
+        run.result = {"report_id": rid, "author": author, "clusters": names, "mode": mode,
+                      "guest_drivers": drivers}
         run.secret_skip = tuple(_action_secret_refs(names))     # l'outil a ses kubeconfigs en arguments
     run, err = _cli_action(scope, f"{REPORT_RUN_PREFIX}{rid}", cmd, "harvester-audit", capture=True,
                            busy_clusters=("\0reports",), busy_match=match, id_arg=True, setup=setup,

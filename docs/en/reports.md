@@ -4,7 +4,7 @@ Since 2.11.0 the console has a top-level **Reports** section, between
 Migrations and Shared resources. It runs a read-only audit of the VMs of one
 or several clusters with the public tool
 [harvester-reports](https://github.com/jniedergang/harvester-reports)
-(0.3.0 since 2.11.1, 0.2.0 in 2.11.0), and keeps the result as one combined report: one part per cluster,
+(0.7.0 since 2.11.2, 0.3.0 in 2.11.1, 0.2.0 in 2.11.0), and keeps the result as one combined report: one part per cluster,
 counters per cluster and in total, and the clusters that could not be fully
 read shown as such, never counted as compliant.
 
@@ -20,25 +20,47 @@ shutdown grace period), `WIN-RESERVED-MEMORY` (Windows VM above 8 GiB with
 little reserved memory), `MIGRATION-SINGLE-STREAM` (large VM migrated over
 one stream), `MIGRATION-NETWORK` (no dedicated migration network),
 `PANIC-DEVICE` (Hyper-V panic device), `DISK-CACHE-POLICY` (risky disk cache
-or error policy) and `INVTSC-WINDOWS` (invariant TSC on Windows). Reports
-stored by 2.11.0 still open and download as before. Nothing is written on
-the clusters.
+or error policy) and `INVTSC-WINDOWS` (invariant TSC on Windows).
+
+Since 2.11.2 (harvester-reports 0.7.0) the audit checks 53 rules. The new
+ones cover live migration and availability (`VM-NOT-MIGRATABLE`,
+`VM-MIGRATION-TARGETS`, `CPU-MODEL-NOT-PORTABLE`, `EVICTION-STRATEGY-NONE`,
+`CLUSTER-N1-HEADROOM`, `VMI-PAUSED-OR-ERROR`, `MIGRATION-FAILURE-HISTORY`,
+`UPGRADE-MIGRATION-FAILURE-POLICY`, `VMI-OUTDATED-LAUNCHER`,
+`VM-RESTART-REQUIRED`), Windows and SQL Server (`WIN-MEMORY-HOTPLUG-NO-DRIVER`,
+`WIN-SQL-SOCKET-LIMIT`, `WIN-SQL-64LP-NUMA`, `WIN-TPM-NOT-PERSISTENT`,
+`WIN-LEFTOVER-DEVICES`, `WIN-CLOCK-UTC`), storage and backups
+(`BACKUP-COVERAGE`, `SNAPSHOT-ACCUMULATION`, `LONGHORN-REDUNDANCY`,
+`NO-STORAGE-NETWORK`, `DISK-FILESYSTEM-MODE`), the cluster
+(`NET-MTU-CONSISTENCY`, `RUNSTRATEGY-HA-GAP`, `CLUSTER-RESILIENCE-SETTINGS`,
+`NODE-HYGIENE`) and guest drivers (`DRIVER-NOT-WHQL`). They read more kinds
+of objects: re-apply the RBAC of the audit account after each upgrade of
+harvester-reports (see [Rights](#rights-what-a-reader-sees)).
+
+Reports stored by 2.11.0 and 2.11.1 still open and download as before.
+Nothing is written on the clusters.
 
 ## Running an audit
 
 1. **Reports > New report** opens a window with the clusters you can see.
    Check one or several (20 at most).
 2. The console checks each checked cluster at once, without starting
-   anything: reachable or not, what your rights let you list (**full
+   anything: reachable or not, what your rights let you read (**full
    rights**, **partial rights**, **unreachable**), and how many rules will
    not be evaluable. A partial or unreachable cluster can still be audited:
-   the report will say what was not read.
+   the report will say what was not read. Since 2.11.2 each right is asked
+   with a SelfSubjectAccessReview, as harvester-reports does: `kubectl auth
+   can-i` answered "no" by mistake for the guest OS information on
+   Kubernetes 1.36.
 3. **Guest information** (checked by default) asks the guest agent of each
    running VM for its OS: one more request per running VM; uncheck it for a
    large fleet. **Label** is optional (80 characters), shown in the list.
+   **Collect guest drivers (Windows)** (2.11.2, administrators only,
+   unchecked by default) asks the guest agent of each running Windows VM
+   for its PCI device drivers: see [Guest drivers](#guest-drivers).
 4. **Run** starts a tracked action `report-run:<id>`: it appears in the
-   dock and in Activity with one step per cluster (reading, building the
-   model, running the rules, done). The clusters are read one after the
+   dock and in Activity with one step per cluster (reading, collecting
+   guest drivers when asked, building the model, running the rules, done). The clusters are read one after the
    other.
 
 When the action ends, the report is in the list. Its state is
@@ -57,13 +79,19 @@ cluster, and the HTML report of harvester-reports in a frame.
 
 The frame is isolated: no script runs in it (attribute `sandbox` without
 `allow-scripts`, and a strict Content Security Policy on the page itself).
-The VM filter field of the harvester-reports page is therefore absent in
-the console; it works in the downloaded HTML. Documentation links open in a
+Since 2.11.2 the harvester-reports page has tabs, sorting, filters and a VM
+side panel, all built by its script. In the console the script does not
+run: every section (Summary, Findings, Virtual machines, Guest drivers,
+Cluster, Collection) is shown one under the other, with the table of
+contents at the top. Checked in Chromium and Firefox. The tabs and filters
+work in the downloaded HTML. Documentation links open in a
 new tab, without access to the console page.
 
 Downloads: **HTML** (standalone page), **JSON** (full data, schema version
 1 of harvester-reports), **VMs (CSV)** and **Findings (CSV)**, both with a
-leading `cluster` column.
+leading `cluster` column, and since 2.11.2 **Drivers (CSV)** (one line per
+guest driver, the columns of a harvester-reports drivers CSV) for a report
+that has the file.
 
 ## Rights: what a reader sees
 
@@ -76,7 +104,53 @@ console:
   kubeconfig impersonating your cluster identity (`as` / `as-groups`);
 - otherwise: the console account.
 
-harvester-reports lists each kind of object across all namespaces. A person
+harvester-reports lists each kind of object across all namespaces: VMs, VM
+instances, VM instance migrations, the KubeVirt object, nodes, persistent
+volume claims, storage classes, network attachment definitions, Harvester
+settings and VM backups, VLAN configs and cluster networks, Longhorn volumes
+and settings (optional: absent Longhorn is not an error), and pods (only
+the `kubevirt.io=virt-launcher` ones, reduced to their scheduling fields);
+plus `get` on the guest OS information of each running VM. The role of
+`examples/rbac-readonly.yaml` in the harvester-reports repository grants
+exactly that:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: harvester-reports-readonly}
+rules:
+- apiGroups: ["kubevirt.io"]
+  resources: [virtualmachines, virtualmachineinstances, virtualmachineinstancemigrations, kubevirts]
+  verbs: [get, list]
+- apiGroups: ["subresources.kubevirt.io"]
+  resources: [virtualmachineinstances/guestosinfo]
+  verbs: [get]
+- apiGroups: [""]
+  resources: [nodes, persistentvolumeclaims, pods]
+  verbs: [get, list]
+- apiGroups: ["storage.k8s.io"]
+  resources: [storageclasses]
+  verbs: [get, list]
+- apiGroups: ["k8s.cni.cncf.io"]
+  resources: [network-attachment-definitions]
+  verbs: [get, list]
+- apiGroups: ["harvesterhci.io"]
+  resources: [settings, virtualmachinebackups]
+  verbs: [get, list]
+- apiGroups: ["network.harvesterhci.io"]
+  resources: [vlanconfigs, clusternetworks]
+  verbs: [get, list]
+- apiGroups: ["longhorn.io"]
+  resources: [volumes, settings]
+  verbs: [get, list]
+```
+
+**Re-apply the RBAC on every harvester-reports upgrade.** A role set up for
+an older version lacks the kinds added since: the check then says
+**partial rights**, and the new rules are not evaluable. Take the file of
+the version the console embeds (0.7.0 in 2.11.2).
+
+A person
 whose rights stop at some namespaces cannot list them across the cluster:
 the check says **partial rights**, the report shows each refused list as a
 `read_failed` error with its kind, and the rules that depend on it as not
@@ -91,8 +165,54 @@ mapping file named by `HARVESTER_OPS_SECRET_FILES`. Details:
 [secrets.md](secrets.md#cache-and-outages).
 
 Rules **MET-CPU-THROTTLE**, **MET-VCPU-DELAY** and **MET-RX-DROPS** need
-Prometheus. The console does not pass a Prometheus address in 2.11.0, so
-they are always counted as not evaluable.
+Prometheus. The console does not pass a Prometheus address, so they are
+always counted as not evaluable. **DRIVER-NOT-WHQL** reads the driver
+signature, which only a drivers CSV collected inside the guest carries: the
+console does not take such a file, so it is not evaluable either.
+**DRIVER-MIX** and **DRIVER-OUTDATED** are evaluable only when guest drivers
+are collected.
+
+## Guest drivers
+
+**Collect guest drivers (Windows)** in the audit window (administrators
+only; the server refuses it to anyone else with `admin-required`) maps to
+`collect_guest_drivers` of harvester-reports. For each running Windows VM
+with a connected guest agent, the tool runs one fixed, read-only libvirt
+query (`virsh qemu-agent-command ... guest-get-devices`) in the compute
+container of its virt-launcher pod. Nothing runs in the guest. It needs
+`create` and `get` on `pods/exec` in the namespace of the VM, which
+`examples/rbac-guest-drivers.yaml` grants through one RoleBinding per
+namespace:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: harvester-reports-guest-drivers}
+rules:
+- apiGroups: [""]
+  resources: [pods/exec]
+  verbs: [create, get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: harvester-reports-guest-drivers, namespace: default}  # one per VM namespace
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: harvester-reports-guest-drivers}
+subjects:
+- {kind: ServiceAccount, name: harvester-reports, namespace: default}
+```
+
+Kubernetes RBAC cannot restrict exec to one command: this right is wider
+than what the tool uses. Remove the bindings after the audit, and re-apply
+the file after each harvester-reports upgrade.
+
+When the option is checked, the check asks the right in each namespace that
+has VMs (SelfSubjectAccessReview, subresource `exec`) and shows **exec
+granted**, **exec in n of m namespaces** or **exec refused**. At launch the
+same check runs again per cluster: refused everywhere, the drivers of that
+cluster are not collected and the report carries `exec_forbidden`; granted
+in part, the tool collects where it can and reports the other namespaces.
+The report then has a **Guest drivers** section and a **Drivers (CSV)**
+download.
 
 ## Who sees and deletes reports
 
@@ -117,7 +237,7 @@ non-administrator only ever removes that person's own reports (the total is
 then exceeded and a warning is logged).
 
 Reports live in `<state>/reports/ar-<12 hex>/` (`meta.json`, `report.json`,
-`report.html`, `vms.csv`, `findings.csv`, mode 0600, directory 0700). They
+`report.html`, `vms.csv`, `findings.csv`, `drivers.csv` since 2.11.2, mode 0600, directory 0700). They
 are written once and never rendered again: what was read stays what is
 shown, even after an update of harvester-reports. A report over 64 MiB is
 not stored (`report_too_large`).
@@ -138,8 +258,8 @@ not stored (`report_too_large`).
 
 A value out of bounds, or of the wrong type, is ignored: the default is used
 and a warning is logged. A cluster whose API server accepts connections but
-never answers costs up to six times `kubectl_timeout_s` (one per kind of
-object read): 6 minutes with the default.
+never answers costs up to fifteen times `kubectl_timeout_s` (one per kind
+of object read): 15 minutes with the default.
 
 Thresholds of the rules: `<state>/reports-config.yaml`, in the format of
 harvester-reports (`--config`), read at each launch. An invalid file stops
@@ -166,6 +286,8 @@ read error; the other clusters of the report are not affected.
 | `read_failed` | a list was refused or failed (the kind is given) | check the rights of the account used |
 | `read_timeout` | the cluster did not answer in time | check its load and the network |
 | `guest_info_failed` | the guest agent of a VM did not answer | the VM is reported without its guest OS |
+| `guest_drivers_failed` | the guest agent of a VM did not return its drivers | check the agent of that VM |
+| `exec_forbidden` | `pods/exec` not granted: guest drivers not collected in that namespace | apply `examples/rbac-guest-drivers.yaml` there |
 | `vm_parse_failed` | one VM could not be analysed | check its definition |
 | `metrics_failed`, `metrics_timeout` | a Prometheus query failed | not used by the console in 2.11.0 |
 | `bundle_no_yamls`, `bundle_file_unreadable` | unusable support bundle | produce a new bundle |
@@ -174,7 +296,7 @@ read error; the other clusters of the report are not affected.
 | `audit_crashed` | the library failed; a simplified report is stored | run again, read the console log |
 | `run_timeout` | longer than `run_timeout_min` | audit fewer clusters at once |
 | `report_too_large` | report over 64 MiB, not stored | audit fewer clusters at once |
-| `partial_rights` | (check) some kinds cannot be listed | expect rules that are not evaluable |
+| `partial_rights` | (check) some kinds cannot be read | re-apply `examples/rbac-readonly.yaml` of the embedded version |
 | `check_timeout` | (check) no answer before the check's deadline | run the audit anyway |
 
 The HTML report shows the message of each error, not its code; the console
@@ -187,12 +309,12 @@ same without the console and stores in the same place: its reports show up
 in the section, author `cli:<user>`.
 
 ```
-harvester-audit check  --cluster harv1 [--kubeconfig FILE] ... [--json]
+harvester-audit check  --cluster harv1 [--kubeconfig FILE] ... [--json] [--no-guest] [--guest-drivers]
 harvester-audit run    --cluster harv1 [--kubeconfig FILE] --cluster harv2 ... \
-                       [--no-guest] [--config FILE] [--label TEXT] [--out DIR] [--no-store]
+                       [--no-guest] [--guest-drivers] [--config FILE] [--label TEXT] [--out DIR] [--no-store]
 harvester-audit run    --bundle supportbundle.zip --cluster-name harv1
 harvester-audit list   [--scope SCOPE] [--json]
-harvester-audit export --id ar-... --file report.html|report.json|vms.csv|findings.csv --out FILE
+harvester-audit export --id ar-... --file report.html|report.json|vms.csv|findings.csv|drivers.csv --out FILE
 harvester-audit delete --id ar-...
 ```
 
@@ -202,7 +324,9 @@ harvester-audit delete --id ar-...
 - `--failed NAME=CODE` records a cluster as not read with a console code
   (the console uses it for a kubeconfig it could not resolve). It is
   refused with `--bundle` and for a name not given by `--cluster`.
-- `--out DIR` also writes the four files there (checked before any read);
+- `--guest-drivers` collects the guest drivers (needs `pods/exec`; refused
+  with `--bundle`).
+- `--out DIR` also writes the files there (checked before any read);
   `--no-store` (with `--out`) keeps nothing in the state directory.
 - `run --bundle` audits a Harvester support bundle (zip or directory)
   offline. In 2.11.0 support bundles are audited from the command line

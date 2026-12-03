@@ -3,4 +3,4 @@
 # Version et somme égales à celles de scripts/embedded-providers.env
 # (vérifié par tests/api/test_reports_vendor_2110.py). Fichier à part :
 # `pip download -r requirements.txt` les chercherait sur PyPI.
-harvester-reports==0.3.0 --hash=sha256:1a65ecce78cab383887b8da8a1e5862d2c3e4bcf7631a9546190295545f8a975
+harvester-reports==0.7.0 --hash=sha256:7ee2adb54deb8d4b3ec0ededff53305dcce0869748e1ea12979f13211e1581f8

@@ -51,7 +51,8 @@ def test_available_nothing(monkeypatch):
 
 
 def test_all_codes_counted():
-    assert len(ar.ERROR_CODES) == 17 and len(set(ar.ERROR_CODES)) == 17
+    # 2.11.2 : + guest_drivers_failed et exec_forbidden (harvester-reports 0.6.0)
+    assert len(ar.ERROR_CODES) == 19 and len(set(ar.ERROR_CODES)) == 19
 
 
 @pytest.mark.parametrize("label,scenario,state,codes", [
@@ -137,7 +138,7 @@ def test_failed_cluster_kept(fake, tmp_path, label, clusters, states):
     s = ar.summary(res)
     assert [c["state"] for c in s["clusters"]] == states, label
     files = ar.render(res)
-    assert set(files) == {"report.html", "report.json", "vms.csv", "findings.csv"}
+    assert set(files) == {"report.html", "report.json", "vms.csv", "findings.csv", "drivers.csv"}
     for n, sc in clusters:
         assert f"Cluster {n}" in files["report.html"]
         if sc is None:
@@ -193,21 +194,24 @@ def test_fixtures_are_real_to_dict_documents(fake):
     assert ar.summary(merged)["total"]["vms"] == 6
 
 
+# 2.11.2 : table relue dans la 0.7.0 ; cas complets dans test_reports_rights_2112.py.
+# Les règles des pilotes invités (collecte non demandée) et DRIVER-NOT-WHQL
+# (CONSOLE_NEVER) sont toujours non évaluables ici.
 @pytest.mark.parametrize("can,missing", [
     ({k: True for k in ar.KINDS}, set()),
-    (dict({k: True for k in ar.KINDS}, Node=False), {"NODE-OVERCOMMIT"}),
-    (dict({k: True for k in ar.KINDS}, NetworkAttachmentDefinition=False), {"NAD-CONTAINER-IF"}),
-    ({k: False for k in ar.KINDS}, set(ar.VM_RULES) | {"MIGRATION-BANDWIDTH", "NAD-CONTAINER-IF",
-                                                       "MIGRATION-NETWORK"}),
-    # 2.11.1 : règles de harvester-reports 0.3.0 (relu dans la roue publiée)
-    (dict({k: True for k in ar.KINDS}, VirtualMachineInstance=False),
-     {"AGENT-MISSING", "NODE-OVERCOMMIT", "WIN-VBS-NESTED", "WIN-SHUTDOWN-GRACE"}),
-    (dict({k: True for k in ar.KINDS}, KubeVirt=False), {"MIGRATION-BANDWIDTH", "WIN-VBS-NESTED"}),
-    (dict({k: True for k in ar.KINDS}, Setting=False),
-     {"NODE-OVERCOMMIT", "MIGRATION-BANDWIDTH", "WIN-RESERVED-MEMORY", "MIGRATION-NETWORK"}),
+    (dict({k: True for k in ar.KINDS}, Node=False), set(ar.KIND_RULES["Node"])),
+    (dict({k: True for k in ar.KINDS}, NetworkAttachmentDefinition=False), {"NAD-CONTAINER-IF", "NET-MTU-CONSISTENCY"}),
+    ({k: False for k in ar.KINDS}, set(ar.VM_RULES) | set(ar.CLUSTER_RULES)),
+    (dict({k: True for k in ar.KINDS}, VirtualMachineInstance=False), set(ar.KIND_RULES["VirtualMachineInstance"])),
+    (dict({k: True for k in ar.KINDS}, KubeVirt=False),
+     {"MIGRATION-BANDWIDTH", "WIN-VBS-NESTED", "CPU-MODEL-NOT-PORTABLE", "EVICTION-STRATEGY-NONE",
+      "VM-MIGRATION-TARGETS"}),
+    # MIGRATION-BANDWIDTH ne dépend plus de Setting (KubeVirt seul, relu dans la 0.7.0)
+    (dict({k: True for k in ar.KINDS}, Setting=False), set(ar.KIND_RULES["Setting"])),
 ])
 def test_not_evaluable(can, missing):
-    assert set(ar.not_evaluable(can)) == missing | set(ar.METRIC_RULES)
+    assert set(ar.not_evaluable(can)) == missing | set(ar.CONSOLE_NEVER) | set(ar.DRIVER_RULES)
+    assert "MIGRATION-BANDWIDTH" not in ar.KIND_RULES["Setting"]
 
 
 
@@ -553,9 +557,8 @@ def test_contract_every_rule_has_its_kinds(real_lib):
     pu être lue."""
     from harvester_reports.api import rules_catalog
     ids = {r["id"] for r in rules_catalog()}
-    assert len(ids) == 27
-    covered = set(ar.KIND_RULES["VirtualMachine"]) | {"MIGRATION-BANDWIDTH", "NAD-CONTAINER-IF",
-                                                      "MIGRATION-NETWORK"} | set(ar.METRIC_RULES)
+    assert len(ids) == 53                      # 2.11.2 : harvester-reports 0.7.0
+    covered = set(ar.KIND_RULES["VirtualMachine"]) | set(ar.CLUSTER_RULES) | set(ar.METRIC_RULES)
     assert ids == covered
     assert set(ar.not_evaluable({k: False for k in ar.KINDS})) == ids
     assert set(ar.KINDS) == set(__import__("harvester_reports.sources.live", fromlist=["RESOURCES"]).RESOURCES)

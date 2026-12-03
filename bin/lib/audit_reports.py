@@ -3,8 +3,9 @@
 Rien d'autre dans la console n'importe `harvester_reports`. Deux modes :
 
 - `api` : la bibliothèque (API 0.2.0 : audit, merge, render_*, AuditResult,
-  inchangée en 0.3.0, la version épinglée depuis la 2.11.1) est importable
-  (roue embarquée dans l'image) ;
+  stable jusqu'à la 0.7.0, la version épinglée depuis la 2.11.2, qui y
+  ajoute `collect_guest_drivers` et drivers.csv) est importable (roue
+  embarquée dans l'image) ;
 - `cli` : repli 0.1.0 (point 357) : `harvester-reports.pyz`, lancé avec un
   environnement minimal, son `report.json` converti dans la forme de
   `to_dict` ; HTML gardé par cluster, CSV fusionnés par la console. Ce
@@ -45,11 +46,13 @@ from pathlib import Path
 
 SCHEMA_VERSION = 1
 LIBRARY_CODES = ("kubectl_missing", "read_failed", "read_timeout", "guest_info_failed", "bundle_no_yamls",
-                 "bundle_file_unreadable", "vm_parse_failed", "metrics_failed", "metrics_timeout")
+                 "bundle_file_unreadable", "vm_parse_failed", "metrics_failed", "metrics_timeout",
+                 # 0.6.0 : collecte des pilotes invités
+                 "guest_drivers_failed", "exec_forbidden")
 CONSOLE_CODES = ("cluster_unreachable", "cluster_not_visible", "kubeconfig_unavailable", "identity_unavailable",
                  "audit_crashed", "run_timeout", "config_invalid", "report_too_large")
 ERROR_CODES = LIBRARY_CODES + CONSOLE_CODES
-STEPS = ("read", "model", "metrics", "rules", "done")
+STEPS = ("read", "drivers", "model", "metrics", "rules", "done")
 SEVERITIES = ("critical", "warning", "info")
 # sorte de la bibliothèque dont l'échec de lecture vaut « cluster non lu »
 VM_KIND = "VirtualMachine"
@@ -57,8 +60,8 @@ MESSAGE_MAX = 300
 PYZ_ENV = "HARVESTER_REPORTS_PYZ"
 # Épingle de la roue, recopiée de scripts/embedded-providers.env (absent de
 # l'image) ; tests/api/test_audit_reports_2110.py vérifie l'égalité.
-HARVESTER_REPORTS_VERSION = "0.3.0"
-HARVESTER_REPORTS_SHA256 = "1a65ecce78cab383887b8da8a1e5862d2c3e4bcf7631a9546190295545f8a975"
+HARVESTER_REPORTS_VERSION = "0.7.0"
+HARVESTER_REPORTS_SHA256 = "7ee2adb54deb8d4b3ec0ededff53305dcce0869748e1ea12979f13211e1581f8"
 # HARVESTER_REPORTS_WHEEL reste la source vérifiée du paquet (package.sh) ;
 # à l'exécution, des noms à part.
 WHEEL_ENV = "HARVESTER_OPS_REPORTS_WHEEL"
@@ -235,9 +238,11 @@ def _now():
 # ---------------------------------------------------------------------------
 
 def audit_cluster(name, kubeconfig=None, bundle=None, guest=True, config=None, timeout=60, progress=None,
-                  work_dir=None):
+                  work_dir=None, guest_drivers=False):
     """Audite un cluster ; rend le dict de son ClusterAudit. Jamais
-    d'exception pour un cluster (ClusterAudit d'erreur), sauf ConfigInvalid."""
+    d'exception pour un cluster (ClusterAudit d'erreur), sauf ConfigInvalid.
+    `guest_drivers` (2.11.2, live seulement) : collecte des pilotes invités
+    par l'agent (`collect_guest_drivers=True`, droit pods/exec)."""
     notify = progress or (lambda step, message: None)
     secrets = [p for p in (kubeconfig, bundle, config) if p]
     lib = _lib()
@@ -257,6 +262,8 @@ def audit_cluster(name, kubeconfig=None, bundle=None, guest=True, config=None, t
         return failed_cluster(name, "kubeconfig_unavailable", "the kubeconfig copy is no longer there", source)
     try:
         kw = {"kubeconfig": kubeconfig} if kubeconfig is not None else {"bundle": bundle}
+        if guest_drivers and kubeconfig is not None:
+            kw["collect_guest_drivers"] = True
         res = lib.audit(cluster_name=name, config=config, guest=guest, progress=relay, timeout=timeout, **kw)
         d = res.to_dict()
     except lib.ConfigError as e:
@@ -375,15 +382,19 @@ def combine(cluster_dicts):
 
 
 def render(result_dict):
-    """Les fichiers rangés : report.html, report.json, vms.csv, findings.csv
-    (et report-<cluster>.html en repli 0.1.0)."""
+    """Les fichiers rangés : report.html, report.json, vms.csv, findings.csv,
+    drivers.csv (2.11.2, bibliothèque 0.6.0 ou plus) et report-<cluster>.html
+    en repli 0.1.0."""
     if result_dict.get("mode") == "cli":
         return _render_cli(result_dict)
     lib = _lib()
     res = lib.AuditResult.from_dict(result_dict)
     csvs = lib.render_csv(res)
-    return {"report.html": lib.render_html(res), "report.json": lib.render_json(res),
-            "vms.csv": csvs["vms.csv"], "findings.csv": csvs["findings.csv"]}
+    out = {"report.html": lib.render_html(res), "report.json": lib.render_json(res),
+           "vms.csv": csvs["vms.csv"], "findings.csv": csvs["findings.csv"]}
+    if "drivers.csv" in csvs:
+        out["drivers.csv"] = csvs["drivers.csv"]
+    return out
 
 
 def _safe_cell(v):
@@ -530,48 +541,120 @@ def summary(result_dict):
 # ---------------------------------------------------------------------------
 
 # Sortes lues par la bibliothèque (harvester-reports sources/live.py,
-# RESOURCES) et règles qui en dépendent (rules/vm_rules.py,
-# rules/fleet_rules.py, model.py), relevé du 01/12/2026 sur la roue publiée
-# 0.3.0 (27 règles). Une liste refusée rend ces règles non évaluables,
-# jamais conformes. Une règle Windows ne dépend des instances (VMI) que si
-# elle en tire autre chose que la famille d'OS (le libellé
-# harvesterhci.io/os suffit à la trouver) :
-# - WIN-VBS-NESTED : version de Windows (guestOSInfo de la VMI, sinon
-#   « na »), modèle de CPU par défaut (KubeVirt, sinon « na ») ;
-# - WIN-SHUTDOWN-GRACE : délai en vigueur d'une VM en marche (spec de la
-#   VMI) ; le réglage de Harvester n'est cité que pour information ;
-# - WIN-RESERVED-MEMORY : réglage additional-guest-memory-overhead-ratio
-#   (Setting lu, sinon « na ») ;
-# - MIGRATION-NETWORK : réglage vm-migration-network (Setting) ;
-# - DC-RESTORE-ROLLBACK, MIGRATION-SINGLE-STREAM, PANIC-DEVICE,
-#   DISK-CACHE-POLICY, INVTSC-WINDOWS : la VM seule.
+# RESOURCES et SELECTORS) et règles qui en dépendent (rules/*.py, model.py,
+# metrics.py), relevé du 03/12/2026 dans la roue publiée 0.7.0 (53 règles).
+# Une lecture refusée rend ces règles non évaluables, jamais conformes. Une
+# règle Windows ne dépend des instances (VMI) que si elle en tire autre
+# chose que la famille d'OS (le libellé harvesterhci.io/os suffit à la
+# trouver). Relevés qui comptent :
+# - VMI : état d'exécution (LiveMigratable, Paused, migrationState, mémoire
+#   à chaud, image du lanceur, guestOSInfo, délai d'arrêt en vigueur) ;
+# - KubeVirt : modèle de CPU et stratégie d'éviction par défaut, bande
+#   passante de migration ;
+# - Setting : overcommit-config, vm-migration-network, upgrade-config,
+#   backup-target, storage-network, csi-driver-config, réglages de reprise,
+#   additional-guest-memory-overhead-ratio (MIGRATION-BANDWIDTH vient de
+#   KubeVirt seul, plus de Setting depuis la relecture de la 0.7.0) ;
+# - PVC et StorageClass : disques suivis jusqu'à leur classe (les règles de
+#   stockage les exigent toutes deux) ; volumes et réglages Longhorn :
+#   facultatifs (Longhorn absent n'est pas une erreur) ;
+# - VlanConfig : MTU des réseaux de cluster ; ClusterNetwork : relevé
+#   seulement (montré dans le rapport, aucune règle) ;
+# - pods du lanceur (kubevirt.io=virt-launcher) : contraintes de placement
+#   (VM-MIGRATION-TARGETS) et pod où interroger l'agent (pilotes invités) ;
+# - guestosinfo (sous-ressource, `get`) : fuseau de l'invité
+#   (WIN-CLOCK-UTC), version de Windows quand la VMI ne la porte pas ;
+# - pods/exec (`create` et `get`, par namespace de VMs) : pilotes invités
+#   (DRIVER-MIX, DRIVER-OUTDATED), seulement si la collecte est demandée.
 KINDS = {"VirtualMachine": "virtualmachines.kubevirt.io",
          "VirtualMachineInstance": "virtualmachineinstances.kubevirt.io",
          "KubeVirt": "kubevirts.kubevirt.io",
          "Node": "nodes",
          "NetworkAttachmentDefinition": "network-attachment-definitions.k8s.cni.cncf.io",
-         "Setting": "settings.harvesterhci.io"}
+         "Setting": "settings.harvesterhci.io",
+         # 0.4.0
+         "VirtualMachineInstanceMigration": "virtualmachineinstancemigrations.kubevirt.io",
+         "PersistentVolumeClaim": "persistentvolumeclaims",
+         "StorageClass": "storageclasses.storage.k8s.io",
+         "VirtualMachineBackup": "virtualmachinebackups.harvesterhci.io",
+         "LonghornVolume": "volumes.longhorn.io",
+         "LonghornSetting": "settings.longhorn.io",
+         "VlanConfig": "vlanconfigs.network.harvesterhci.io",
+         "ClusterNetwork": "clusternetworks.network.harvesterhci.io",
+         "LauncherPod": "pods"}
+# sortes dont l'API peut manquer (Longhorn non installé) : jamais une erreur
+OPTIONAL_KINDS = ("LonghornVolume", "LonghornSetting")
+# droits qui ne sont pas des listes : `get` de la sous-ressource guestosinfo
+# (relevé des invités), `create` et `get` de pods/exec (pilotes invités)
+GUEST_INFO = "GuestOSInfo"
+GUEST_EXEC = "GuestExec"
+# règles qui ne lisent pas les VMs (le cluster seul)
+CLUSTER_RULES = ("NAD-CONTAINER-IF", "MIGRATION-BANDWIDTH", "MIGRATION-NETWORK", "NET-MTU-CONSISTENCY",
+                 "CLUSTER-RESILIENCE-SETTINGS")
 VM_RULES = ("HW-EMULATED-NIC", "HW-EMULATED-DISK", "WIN-HYPERV", "WIN-TIMERS", "NET-SINGLE-QUEUE",
             "CPU-LIMIT-EQ-VCPU", "DC-SIZING", "AGENT-MISSING", "LARGE-VM-PLACEMENT", "DC-ANTIAFFINITY",
             "DRIVER-MIX", "DRIVER-OUTDATED", "NODE-OVERCOMMIT",
             # 0.3.0
             "MIGRATION-SINGLE-STREAM", "PANIC-DEVICE", "DISK-CACHE-POLICY", "INVTSC-WINDOWS",
-            "WIN-VBS-NESTED", "DC-RESTORE-ROLLBACK", "WIN-SHUTDOWN-GRACE", "WIN-RESERVED-MEMORY")
+            "WIN-VBS-NESTED", "DC-RESTORE-ROLLBACK", "WIN-SHUTDOWN-GRACE", "WIN-RESERVED-MEMORY",
+            # 0.4.0
+            "VM-NOT-MIGRATABLE", "VM-MIGRATION-TARGETS", "CPU-MODEL-NOT-PORTABLE", "EVICTION-STRATEGY-NONE",
+            "CLUSTER-N1-HEADROOM", "VMI-PAUSED-OR-ERROR", "MIGRATION-FAILURE-HISTORY",
+            "UPGRADE-MIGRATION-FAILURE-POLICY", "VMI-OUTDATED-LAUNCHER", "VM-RESTART-REQUIRED",
+            "WIN-MEMORY-HOTPLUG-NO-DRIVER", "WIN-SQL-SOCKET-LIMIT", "WIN-SQL-64LP-NUMA", "WIN-TPM-NOT-PERSISTENT",
+            "WIN-LEFTOVER-DEVICES", "BACKUP-COVERAGE", "SNAPSHOT-ACCUMULATION", "LONGHORN-REDUNDANCY",
+            "NO-STORAGE-NETWORK", "DISK-FILESYSTEM-MODE", "RUNSTRATEGY-HA-GAP", "NODE-HYGIENE",
+            # 0.5.0, 0.7.0
+            "WIN-CLOCK-UTC", "DRIVER-NOT-WHQL")
+DRIVER_RULES = ("DRIVER-MIX", "DRIVER-OUTDATED")
+STORAGE_RULES = ("BACKUP-COVERAGE", "LONGHORN-REDUNDANCY", "NO-STORAGE-NETWORK", "DISK-FILESYSTEM-MODE")
 KIND_RULES = {"VirtualMachine": VM_RULES,
-              "VirtualMachineInstance": ("AGENT-MISSING", "NODE-OVERCOMMIT", "WIN-VBS-NESTED",
-                                         "WIN-SHUTDOWN-GRACE"),
-              "KubeVirt": ("MIGRATION-BANDWIDTH", "WIN-VBS-NESTED"),
-              "Node": ("NODE-OVERCOMMIT",),
-              "NetworkAttachmentDefinition": ("NAD-CONTAINER-IF",),
-              "Setting": ("NODE-OVERCOMMIT", "MIGRATION-BANDWIDTH", "WIN-RESERVED-MEMORY", "MIGRATION-NETWORK")}
+              "VirtualMachineInstance": ("AGENT-MISSING", "NODE-OVERCOMMIT", "WIN-VBS-NESTED", "WIN-SHUTDOWN-GRACE",
+                                         "VM-NOT-MIGRATABLE", "VM-MIGRATION-TARGETS", "CLUSTER-N1-HEADROOM",
+                                         "VMI-PAUSED-OR-ERROR", "MIGRATION-FAILURE-HISTORY",
+                                         "UPGRADE-MIGRATION-FAILURE-POLICY", "VMI-OUTDATED-LAUNCHER",
+                                         "WIN-MEMORY-HOTPLUG-NO-DRIVER", "WIN-CLOCK-UTC", "WIN-TPM-NOT-PERSISTENT")
+              + DRIVER_RULES,
+              "KubeVirt": ("MIGRATION-BANDWIDTH", "WIN-VBS-NESTED", "CPU-MODEL-NOT-PORTABLE", "EVICTION-STRATEGY-NONE",
+                           "VM-MIGRATION-TARGETS"),
+              "Node": ("NODE-OVERCOMMIT", "VM-MIGRATION-TARGETS", "CPU-MODEL-NOT-PORTABLE", "CLUSTER-N1-HEADROOM",
+                       "NODE-HYGIENE"),
+              "NetworkAttachmentDefinition": ("NAD-CONTAINER-IF", "NET-MTU-CONSISTENCY"),
+              "Setting": ("NODE-OVERCOMMIT", "WIN-RESERVED-MEMORY", "MIGRATION-NETWORK",
+                          "UPGRADE-MIGRATION-FAILURE-POLICY", "CLUSTER-RESILIENCE-SETTINGS", "BACKUP-COVERAGE",
+                          "NO-STORAGE-NETWORK"),
+              "VirtualMachineInstanceMigration": ("MIGRATION-FAILURE-HISTORY",),
+              "PersistentVolumeClaim": STORAGE_RULES,
+              "StorageClass": STORAGE_RULES,
+              "VirtualMachineBackup": ("BACKUP-COVERAGE", "SNAPSHOT-ACCUMULATION"),
+              "LonghornVolume": ("LONGHORN-REDUNDANCY",),
+              "LonghornSetting": ("LONGHORN-REDUNDANCY",),
+              "VlanConfig": ("NET-MTU-CONSISTENCY",),
+              "ClusterNetwork": (),
+              "LauncherPod": ("VM-MIGRATION-TARGETS",) + DRIVER_RULES,
+              GUEST_INFO: ("WIN-CLOCK-UTC", "WIN-VBS-NESTED", "WIN-TPM-NOT-PERSISTENT"),
+              GUEST_EXEC: DRIVER_RULES}
 # point 359 : pas d'adresse Prometheus en 2.11.0, ces règles ne sont jamais évaluées
 METRIC_RULES = ("MET-CPU-THROTTLE", "MET-RX-DROPS", "MET-VCPU-DELAY")
+# 2.11.2 : la signature des pilotes ne vient que d'un CSV de pilotes (script
+# côté invité), que la console ne prend pas : jamais évaluée d'ici
+CONSOLE_NEVER = METRIC_RULES + ("DRIVER-NOT-WHQL",)
 
 
-def not_evaluable(can_list):
-    """Règles non évaluables d'après {sorte: lisible} (métriques comprises)."""
-    out = set(METRIC_RULES)
+def not_evaluable(can_list, guest=True, drivers=False):
+    """Règles non évaluables d'après {sorte: lisible} (métriques comprises).
+    `guest` : relevé des invités demandé (sinon les règles de guestosinfo
+    sont non évaluables) ; `drivers` : collecte des pilotes invités demandée
+    (sinon DRIVER-MIX et DRIVER-OUTDATED le sont). Une sorte absente du
+    relevé ne compte pas ; GUEST_EXEC ne compte qu'avec `drivers`."""
+    out = set(CONSOLE_NEVER)
+    if not guest:
+        out.update(KIND_RULES[GUEST_INFO])
+    if not drivers:
+        out.update(DRIVER_RULES)
     for kind, ok in (can_list or {}).items():
+        if kind == GUEST_EXEC and not drivers:
+            continue
         if not ok:
             out.update(KIND_RULES.get(kind, ()))
     return sorted(out)

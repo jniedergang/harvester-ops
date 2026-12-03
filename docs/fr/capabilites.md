@@ -5432,7 +5432,7 @@ Détails, limites et ce qui n'a pas été vérifié :
 ## 13. Rapports : audits des VMs (console + CLI, 2.11.0)
 
 Un audit en lecture seule des VMs d'un ou de plusieurs clusters par
-harvester-reports (roue embarquée et épinglée : 0.3.0 depuis la 2.11.1),
+harvester-reports (roue embarquée et épinglée : 0.7.0 depuis la 2.11.2),
 gardé en un seul rapport combiné : une partie et des compteurs par cluster,
 des totaux, et ce qui n'a pas pu être lu montré par cluster. 27 règles
 depuis la 2.11.1, 18 en 2.11.0 (matériel émulé, réglages Windows,

@@ -37,9 +37,31 @@ kc = json.load(open(argv[argv.index("--kubeconfig") + 1]))
 if argv[2:4] == ["config", "view"]:
     print(kc.get("server", "")); sys.exit(0)
 if argv[2:4] == ["auth", "can-i"]:
+    # 2.11.2 : plus jamais appelé (faux négatifs de la découverte) ; s'il
+    # l'était, il dirait « non » partout et les tests le verraient
+    print("no"); sys.exit(0)
+if argv[2:4] == ["create", "--validate=false"]:
+    # 2.11.2 : SelfSubjectAccessReview lue sur stdin ; réponse selon
+    # can_i[<ressource>[.<groupe>][/<sous-ressource>][@<namespace>]]
     if kc.get("slow"):
         import time; time.sleep(float(kc["slow"]))
-    print(kc.get("can_i", {}).get(argv[5], "yes")); sys.exit(0)
+    body = json.loads(sys.stdin.read())
+    with open(LOG + ".ssar", "a") as f:
+        f.write(json.dumps(body) + "\n")
+    a = body["spec"]["resourceAttributes"]
+    key = a["resource"] + ("." + a["group"] if a["group"] else "")
+    if a.get("subresource"):
+        key += "/" + a["subresource"]
+    can = kc.get("can_i", {})
+    ans = can.get(key + "@" + a.get("namespace", "") + ":" + a["verb"],
+                  can.get(key + "@" + a.get("namespace", ""), can.get(key, "yes")))
+    if ans == "error":
+        sys.stderr.write("error: the server could not answer\n"); sys.exit(1)
+    print(json.dumps({"kind": "SelfSubjectAccessReview", "status": {"allowed": ans == "yes"}})); sys.exit(0)
+if argv[2:5] == ["get", "virtualmachines.kubevirt.io", "-A"]:
+    if kc.get("vm_namespaces") is None:
+        sys.exit(1)
+    print("\n".join(kc["vm_namespaces"])); sys.exit(0)
 sys.exit(1)
 '''
 
@@ -206,7 +228,9 @@ def test_out_and_no_store(env, tmp_path, listener):
     rc, out, _ = run(env, "run", "--cluster", "h1", "--kubeconfig", kcfile(tmp_path, "a", listener),
                      "--out", str(out_dir), "--no-store")
     assert rc == 0 and json.loads(out)["report_id"] is None
-    assert sorted(p.name for p in out_dir.iterdir()) == ["findings.csv", "report.html", "report.json", "vms.csv"]
+    # 2.11.2 : drivers.csv (bibliothèque 0.6.0 ou plus)
+    assert sorted(p.name for p in out_dir.iterdir()) == ["drivers.csv", "findings.csv", "report.html", "report.json",
+                                                         "vms.csv"]
     assert not (Path(env["HARVESTER_OPS_STATE_DIR"]) / "reports").exists()
 
 

@@ -447,7 +447,7 @@ Details: [secrets.md](secrets.md#per-person-tokens-2100).
 ## Reports and the embedded harvester-reports (2.11.0)
 
 - `bin/lib/audit_reports.py` is the only module that imports
-  `harvester_reports`. It speaks the 0.2.0 API, unchanged in the pinned 0.3.0 (`audit`, `from_dict`,
+  `harvester_reports`. It speaks the 0.2.0 API, stable up to the pinned 0.7.0 (`audit`, `from_dict`,
   `merge`, `render_html`, `render_csv`, `render_json`), builds the part of a
   cluster that could not be read with the console's own codes, and maps the
   library's typed errors. It finds the library installed (image), as an

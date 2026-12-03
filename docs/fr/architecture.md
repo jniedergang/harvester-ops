@@ -472,7 +472,7 @@ une adresse de l'hôte. Détails :
 ## Rapports et harvester-reports embarqué (2.11.0)
 
 - `bin/lib/audit_reports.py` est le seul module qui importe
-  `harvester_reports`. Il parle l'API 0.2.0, inchangée dans la 0.3.0 épinglée (`audit`, `from_dict`, `merge`,
+  `harvester_reports`. Il parle l'API 0.2.0, stable jusqu'à la 0.7.0 épinglée (`audit`, `from_dict`, `merge`,
   `render_html`, `render_csv`, `render_json`), construit la partie d'un
   cluster qui n'a pas pu être lu avec les codes de la console, et traduit
   les erreurs typées de la bibliothèque. Il trouve la bibliothèque installée

@@ -4995,7 +4995,7 @@ Details, limits and what was not verified: [secrets.md](secrets.md#per-person-to
 ## 13. Reports: VM audits (console + CLI, 2.11.0)
 
 A read-only audit of the VMs of one or several clusters by
-harvester-reports (embedded, pinned wheel: 0.3.0 since 2.11.1), kept as one
+harvester-reports (embedded, pinned wheel: 0.7.0 since 2.11.2), kept as one
 combined report: one part and counters per cluster, totals, and what could
 not be read shown per cluster. 27 rules since 2.11.1, 18 in 2.11.0 (emulated
 hardware, Windows settings, domain controllers, guest agent, drivers,

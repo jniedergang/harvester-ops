@@ -4,6 +4,47 @@ All notable changes to this project will be documented here.
 Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This file summarises each minor release; per-patch detail lives in `git log`.
 
+## [2.11.2] - 2026-12-03 - harvester-reports 0.7.0, guest drivers in audits, safer ingress-expose guard
+
+### Changed
+- **harvester-reports 0.7.0** embedded instead of 0.3.0 (wheel of the
+  published v0.7.0 release, sha256 `7ee2adb5...1581f8`, pinned in the four
+  usual places). 53 rules instead of 27: migration and availability,
+  Windows and SQL Server, storage and backups, cluster settings, driver
+  signature, and `WIN-CLOCK-UTC`. The library API is unchanged; the console
+  adds the guest driver option below. 0.5.0 is skipped on purpose (its live
+  mode fails on a Windows guest that reports a time zone). The new tabbed
+  report page stays complete in the console frame, where no script runs:
+  every section is shown one under the other, with its table of contents.
+- **The audit pre-check asks each right with a SelfSubjectAccessReview**
+  (`authorization.k8s.io/v1`, the person's kubeconfig) instead of `kubectl
+  auth can-i`, like harvester-reports: `can-i` answered "no" by mistake for
+  `get` on the guest OS information on Kubernetes 1.36 (discovery of the
+  subresource), and `can-i create pods/exec` checks a pod named "exec". The
+  check covers the fifteen kinds read by 0.7.0 (VM instance migrations,
+  volume claims, storage classes, VM backups, VLAN configs, cluster
+  networks, Longhorn volumes and settings, launcher pods added) and the
+  guest OS information. The kind-to-rules table was read again in the 0.7.0
+  source; `MIGRATION-BANDWIDTH` now depends on the KubeVirt object only.
+  `DRIVER-NOT-WHQL` is always counted not evaluable from the console (the
+  signature comes only from a drivers CSV collected inside the guest).
+- Partial rights now say to re-apply the RBAC of the audit account on
+  every harvester-reports upgrade (a role set up before 0.4.0 refuses every
+  kind added since).
+
+### Added
+- **Guest driver collection in the audit window** (administrators only,
+  unchecked by default, refused by the server to anyone else with
+  `admin-required`): maps to `collect_guest_drivers` of harvester-reports.
+  When it is checked, the pre-check asks `create` and `get` on `pods/exec`
+  in each namespace that has VMs (SelfSubjectAccessReview with subresource
+  `exec`) and shows exec granted, granted in part or refused; at launch the
+  same check runs per cluster, and a cluster refused everywhere is not
+  collected and carries `exec_forbidden`. New progress step `drivers`, new
+  error codes `guest_drivers_failed` and `exec_forbidden` (five languages),
+  `drivers.csv` stored and downloadable (**Drivers (CSV)**),
+  `harvester-audit run|check --guest-drivers`.
+
 ## [2.11.1] - 2026-12-01 - Security fix for the shutdown and startup run as root, Longhorn replica rebuild restored after a slow cold boot, harvester-reports 0.3.0
 
 ### Security
