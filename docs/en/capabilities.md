@@ -1552,6 +1552,16 @@ refuses to give it back ("already in use with vm"). Harvester 1.9 rebuilds
 that annotation from the VM; the console does the same before disabling,
 and says so in the dock. A running VM's allocation always counts.
 
+Since 2.11.2 the VM editor warns, on every section, when the VM sets a time
+zone (`spec.domain.clock.timezone`) on Harvester 1.9.x: the virt-launcher
+image of these versions has no time zone data, so the setting is ignored
+and the guest clock runs in UTC (harvester-reports rule `WIN-CLOCK-UTC`).
+The advice follows the OS of the VM (label `harvesterhci.io/os`): on
+Windows, `RealTimeIsUniversal=1` in the guest; on Linux, keep the hardware
+clock in UTC and set the time zone inside the guest (`timedatectl
+set-timezone`); with no OS set, both. Other versions
+show nothing; the version is read when the editor opens.
+
 GPU pages (vGPU, SR-IOV GPU, MIG) are not shipped: no GPU Harvester
 supports is on the benches, so nothing could be tried for real.
 
@@ -2355,7 +2365,10 @@ Clusters, Services, Registries, Artefacts, History, Installation
   (`capi-shim-auto-repair:<cluster>`), as soon as the CAPHV provider is
   installed (even before the first Cluster API cluster) and no Harvester
   upgrade runs, and removes it once CAPHV v1.10.0 is installed
-  (kill-switch `capi.auto_repair_shim: false` in `config.yaml`).
+  (kill-switch `capi.auto_repair_shim: false` in `config.yaml`). Since
+  2.11.2 it judges the image of the running CAPHV controller first: it
+  recreates the stand-in only for the published v0.10.1, and removes its own
+  for a newer running version.
 - **Leftovers of an earlier install** next to Turtles (a second Cluster API
   core, webhooks with expired certificates) are detected; an administrator
   can remove them from the Installation tab. Nothing that Turtles owns is
@@ -4995,7 +5008,7 @@ Details, limits and what was not verified: [secrets.md](secrets.md#per-person-to
 ## 13. Reports: VM audits (console + CLI, 2.11.0)
 
 A read-only audit of the VMs of one or several clusters by
-harvester-reports (embedded, pinned wheel: 0.3.0 since 2.11.1), kept as one
+harvester-reports (embedded, pinned wheel: 0.7.0 since 2.11.2), kept as one
 combined report: one part and counters per cluster, totals, and what could
 not be read shown per cluster. 27 rules since 2.11.1, 18 in 2.11.0 (emulated
 hardware, Windows settings, domain controllers, guest agent, drivers,

@@ -4,6 +4,277 @@ All notable changes to this project will be documented here.
 Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This file summarises each minor release; per-patch detail lives in `git log`.
 
+## [2.11.2] - 2026-12-03 - harvester-reports 0.7.0, guest drivers in audits, safer ingress-expose guard
+
+### Changed
+- **harvester-reports 0.7.0** embedded instead of 0.3.0 (wheel of the
+  published v0.7.0 release, sha256 `7ee2adb5...1581f8`, pinned in the four
+  usual places). 53 rules instead of 27: migration and availability,
+  Windows and SQL Server, storage and backups, cluster settings, driver
+  signature, and `WIN-CLOCK-UTC`. The library API is unchanged; the console
+  adds the guest driver option below. 0.5.0 is skipped on purpose (its live
+  mode fails on a Windows guest that reports a time zone). The new tabbed
+  report page stays complete in the console frame, where no script runs:
+  every section is shown one under the other, with its table of contents.
+- **The audit pre-check asks each right with a SelfSubjectAccessReview**
+  (`authorization.k8s.io/v1`, the person's kubeconfig) instead of `kubectl
+  auth can-i`, like harvester-reports: `can-i` answered "no" by mistake for
+  `get` on the guest OS information on Kubernetes 1.36 (discovery of the
+  subresource), and `can-i create pods/exec` checks a pod named "exec". The
+  check covers the fifteen kinds read by 0.7.0 (VM instance migrations,
+  volume claims, storage classes, VM backups, VLAN configs, cluster
+  networks, Longhorn volumes and settings, launcher pods added) and the
+  guest OS information. The kind-to-rules table was read again in the 0.7.0
+  source; `MIGRATION-BANDWIDTH` now depends on the KubeVirt object only.
+  `DRIVER-NOT-WHQL` is always counted not evaluable from the console (the
+  signature comes only from a drivers CSV collected inside the guest).
+- Partial rights now say to re-apply the RBAC of the audit account on
+  every harvester-reports upgrade (a role set up before 0.4.0 refuses every
+  kind added since).
+
+### Added
+- **Guest driver collection in the audit window** (administrators only,
+  unchecked by default, refused by the server to anyone else with
+  `admin-required`): maps to `collect_guest_drivers` of harvester-reports.
+  When it is checked, the pre-check asks `create` and `get` on `pods/exec`
+  in each namespace that has VMs (SelfSubjectAccessReview with subresource
+  `exec`) and shows exec granted, granted in part or refused; at launch the
+  same check runs per cluster, and a cluster refused everywhere is not
+  collected and carries `exec_forbidden`. New progress step `drivers`, new
+  error codes `guest_drivers_failed` and `exec_forbidden` (five languages),
+  `drivers.csv` stored and downloadable (**Drivers (CSV)**),
+  `harvester-audit run|check --guest-drivers`.
+- **VM editor warning for a time zone on Harvester 1.9.x.** When a VM sets
+  `spec.domain.clock.timezone` on a cluster in 1.9.x, every section of the
+  editor says that the setting is ignored (virt-launcher image without time
+  zone data, the guest starts in UTC; harvester-reports rule
+  `WIN-CLOCK-UTC`) and how to fix it for the OS of the VM (label
+  `harvesterhci.io/os`: Windows, Linux, or both when unset), with a
+  tooltip, in five languages.
+  The cluster version is read by `GET /api/clusters/<cluster>/vm-advisories`
+  when the editor opens; other versions show nothing.
+
+### Fixed
+- **Activity lists log files by modification time**, newest first, no
+  longer by name. Sorted by name, the `update-*` and `secrets-agent-*`
+  logs came before the dated logs (`<date>-<time>-<cluster>-<action>.log`):
+  on a client host with 111 and 87 of them, only one place was left under
+  the limit of 200, and the log of a shutdown run on the host was not
+  listed. The limit is unchanged; a symbolic link or a directory named
+  `*.log` is no longer listed.
+- **Host tools without kubectl say so.** On a client host without
+  `kubectl`, `sudo harvester-status.sh` exited 0 saying "Longhorn not
+  installed", and the shutdown said the API was unreachable.
+  `harvester-status.sh`, `harvester-shutdown.sh` and `harvester-startup.sh`
+  now stop with exit code 2 and explain how to install the `kubectl` of
+  the console image. `install.sh` offers that copy into `/usr/local/bin`
+  when `kubectl` is missing (question, no by default; at install and
+  upgrade), and `sudo ./install.sh --install-kubectl` does it on request.
+  The copied binary must match the `KUBECTL_SHA256` of
+  `container/Containerfile` in the archive before it is put in place. A
+  failed copy prints a warning; the install or upgrade goes on.
+- **"Longhorn not installed" only on a NotFound answer.** A failed read
+  (API unreachable, read refused) is now reported as "Longhorn not read"
+  with its first error line. The startup and `--restore-only` no longer
+  clear the Longhorn marker on such a failure (they did, as if Longhorn
+  were absent): the marker stays, `--restore-only` exits 1 and the console
+  completes the restore later.
+- **The host tools follow the configured directories.**
+  `harvester-shutdown.sh`, `harvester-startup.sh`, `harvester-status.sh`
+  take `HARVESTER_OPS_STATE_DIR` and `HARVESTER_OPS_LOG_DIR` first, then
+  `settings.state_dir` (new, optional) and `settings.log_dir` of the
+  configuration given by `--config`, then the defaults. The Python tools
+  have no `--config` option: they read `settings.state_dir` in the file
+  named by `HARVESTER_OPS_CONFIG` (default `/etc/harvester-ops/config.yaml`).
+  `sudo harvester-secrets` run as root never reads that file before it
+  drops to the console account: it takes `HARVESTER_OPS_STATE_DIR` or the
+  default. Run outside the package, the Longhorn marker, the cluster lock
+  and the logs went to the default directories (or `/tmp/harvester-ops`),
+  away from the console's. The console passes its own log directory to the
+  tools it runs.
+- Docs: run the host tools as `sudo /usr/local/bin/harvester-...`; sudo's
+  `secure_path` may leave out `/usr/local/bin` (openSUSE, SLES), and the
+  installer's closing hints say so.
+- **The ingress-expose guard judges the CAPHV controller that runs.** On
+  harv1 (03/12/2026) a CAPHV test bench ran a development build (image
+  `localhost/caphv:<tag>`) under a provider object left at v0.10.1, then at
+  a fake `v0.10.NNN` version; the guard read the provider object and
+  recreated the stand-in, which breaks every CAPHV that reads the status of
+  `ingress-expose`. The guard now reads the image of the running CAPHV
+  controller first: the deployment of the provider namespace selected by
+  the label `cluster.x-k8s.io/provider=infrastructure-harvester`, container
+  `manager`. While that image is not read (rollout in progress, several
+  images, deployment missing or unreadable), the guard does nothing and
+  says why, whatever the version of the provider object. The provider
+  object only dates an image whose tag is not a version (`latest`, a
+  digest alone). The guard recreates the stand-in only for the published
+  v0.10.1 (repository `cluster-api-provider-harvester`, registry mirrors
+  accepted, never a local registry: first path component `localhost`,
+  `localhost:<port>`, `127.*` or `[::1]`), never for anything else
+  (`localhost/caphv:<tag>`, fake bench versions, `v1.10.0-test.N`,
+  prereleases, unknown images). It removes only its own stand-in (label, no
+  other manager, uid precondition) when the running version is newer than
+  v0.10.1, prereleases included (a `v1.10.0-rc1` stand-in was kept before).
+  The manual repair follows the same rule (`caphv-version`).
+- **Exec rights reported case by case in the audit pre-check.** Refused
+  everywhere gives `exec_forbidden`, granted in some VM namespaces only
+  gives `exec_partial`, unreadable VM namespaces give `exec_unknown`. Only
+  the first 50 VM namespaces are checked; beyond that the state is never
+  "granted" or "refused everywhere".
+- **Guest drivers refused with the 0.1.0 fallback.** When only
+  `harvester-reports.pyz` 0.1.0 is available, an audit with the guest
+  driver option is refused with that reason instead of a report without
+  drivers.
+- **Activity: logs hidden from a role no longer take its places.** Secrets
+  agent logs, hidden below administrator, are left out before the limit of
+  200, so a reader still sees the logs of tools run on the host.
+- **The Longhorn probe survives a `kubectl` error with no output** under
+  `set -e` (the host tools stopped in the middle of the probe).
+
+### Tests
+- `tests/api/test_reports_rights_2112.py`: the kind-to-rules table case by
+  case (every kind of 0.7.0, guest OS information, exec, guest information
+  off, drivers not asked); SelfSubjectAccessReview bodies (core and group
+  kinds, launcher pods, guestosinfo subresource, exec `create` and `get` in
+  a namespace), with a simulated `kubectl` that answers "no" to any `auth
+  can-i`; exec rights per namespace (granted, partial, one verb missing,
+  refused, no VM namespace, unreadable, failed review); the run with guest
+  drivers (granted, partial, refused everywhere: `exec_forbidden` and no
+  collection) and `drivers.csv`; the pin (0.7.0, never 0.5.0); with the
+  real 0.7.0 wheel: 53 rules all covered, kinds and optional kinds equal to
+  the library's, error codes, `collect_guest_drivers`, `drivers.csv`
+  header, the `drivers` step relayed.
+- `tests/api/test_reports_drivers_routes_2112.py`: guest drivers refused
+  below administrator at launch and at check (403 `admin-required`),
+  invalid flags, flags passed to the tool, the action and the report meta,
+  `drivers.csv` download, a report without it (404).
+- `tests/e2e/test_reports_noscript_2112.py` (Chromium and Firefox): the
+  0.7.0 report served with the console's CSP in the exact sandboxed frame:
+  no script ran, every section and its heading visible, table of contents
+  complete, the four clusters and the error readable; control: with
+  scripts allowed the tabs hide sections.
+- `tests/e2e/test_reports_drivers_2112.py`: the option for an
+  administrator (unchecked, tooltip, exec badge, posted flag), hidden for a
+  reader, **Drivers (CSV)** shown only when stored.
+- `tests/api/test_activity_logs_2112.py`: 111 + 87 and 300 + 300 agent
+  logs, host logs listed first; order, limit, links and directories; 250
+  secrets agent logs newer than a host log, for a viewer, an operator and
+  an administrator.
+- `tests/api/test_reports_rights_2112.py` (review fixes): one warning per
+  exec state, 52 VM namespaces granted or refused (partial, 2 unchecked), 50
+  exactly; guest drivers refused with the 0.1.0 fallback before any read.
+- `tests/api/test_secrets_cli_root_290.py`: `harvester-secrets` run as root
+  never reads the configuration file (environment given, or default), and
+  its unprivileged child uses the same state directory.
+- `tests/e2e/test_vm_clock_tz_2112.py`: advice for Windows, two Linux
+  labels and no label; a time zone with `$&`, `$1` and `$$` rendered as
+  written.
+- `tests/api/test_host_tools_2112.py`: the three scripts without `kubectl`
+  (exit 2, message, never "not installed"); the Longhorn probe (present,
+  NotFound, error); `--restore-only` keeping the marker on a read error;
+  status text and the shutdown step; `install.sh` offering the kubectl of
+  the image (already there, no image, no terminal, forced, destination
+  taken, broken copy, checksum mismatch, no checksum in the package); the
+  real `upgrade()` under `set -eo pipefail` with a failed copy and with a
+  checksum mismatch: it completes; the Longhorn probe under `set -e` with
+  empty, blank and NotFound output; state and log directories from the
+  configuration in bash, and the state directory in Python (absolute,
+  relative, environment first, one variable only, wrong type, no file,
+  console default, file changed), and a `--restore-only` that uses them end
+  to end.
+- `tests/api/test_capi_shim_guard_2112.py`: the verdict table (published
+  v0.10.1, registry mirror, digest, `localhost/` builds, another
+  repository, `v0.10.637` on the provider or the image, `v1.10.0-test.3`,
+  `v1.10.0`, `-rc1`, older or unlisted v0.x, digest only, no image); the
+  plan from the running image; the bench case played end to end (nothing
+  created); removal with the uid; rollout and several images; the manual
+  repair; nothing done while the running image is not read (rollout,
+  several images, deployment missing or unreadable), each with a provider
+  object at v1.10.0 and at v0.10.1, with and without our stand-in; local
+  registries (`localhost:5000`, capitals, `127.*`, `[::1]` with and without
+  port) never official, and lookalike names (`localhostregistry.example`, a
+  `localhost` path component) still accepted. 2.11.0 tests updated: the default running image follows the
+  provider version, and a `v1.10.0-rc1` running now removes our stand-in.
+- `tests/api/test_vm_clock_tz_2112.py` and
+  `tests/e2e/test_vm_clock_tz_2112.py`: versions affected or not, unknown
+  cluster, role, five languages; the banner with its tooltip on every
+  section, absent without a time zone or on 1.10.0.
+- Mutations, each caught: SSAR without subresource, exec checked
+  cluster-wide, `collect_guest_drivers` not passed, `DRIVER-NOT-WHQL`
+  counted evaluable, `VlanConfig` dropped from the table, admin check
+  removed (route), Activity sorted by name, `require_kubectl` removed, a
+  read error taken as absent, configuration before environment, `install.sh`
+  question answered yes by default, provider object read first,
+  `localhost/` accepted, prereleases refused for removal, rollout check
+  removed, manual repair without the check, banner shown on any version,
+  affected versions widened, option checked by default. Review fixes: copy
+  checksum check bypassed, `|| warn` removed at the upgrade call site,
+  copy attempted without a pinned checksum, provider object used without
+  an image, `127.`, `[::1]`, `localhost:` or lowercasing removed from the
+  local registry check, partial exec state reported as granted beyond 50
+  namespaces or as refused, partial warning merged into `exec_forbidden`,
+  root `HARVESTER_OPS_STATE_DIR` not passed to the child, `|| true` removed
+  from the Longhorn probe, string replacement instead of a function for the
+  time zone, fallback check removed, hidden logs filtered after the limit.
+
+### Verified
+- Unit, API and browser tests above, the full API suite and the full
+  browser suite.
+- harvester-reports 0.7.0: the wheel downloaded from the v0.7.0 release
+  has the pinned sha256; `pytest tests/api/test_reports_vendor_2110.py
+  --live -k published` passes; the real-wheel contract tests pass with the
+  wheel in `web/vendor` (`make vendor-reports`); the tabbed report read in
+  the sandboxed frame without scripts in Chromium and Firefox (screenshots
+  checked by eye).
+- On harv1 (Harvester v1.9.1, Kubernetes 1.36), from a console of this
+  release: the pre-check answers yes for guestosinfo with the
+  administrator kubeconfig (SelfSubjectAccessReview), exec granted in the
+  one VM namespace. A service account bound to the pre-0.4.0 read-only role
+  gets `partial_rights` (eight kinds refused) and `exec_forbidden`; the
+  audit still runs (17 VMs) and reports the refused reads.
+- Guest drivers on a Windows VM (VMDP): with the 0.7.0 read-only role
+  re-applied and an exec RoleBinding in the VM namespace, the pre-check is
+  clean and `drivers.csv` lists four SUSE drivers; from the console, the
+  administrator audit stores `drivers.csv` and serves it. Exec binding
+  removed: `exec_forbidden`, no collection, the audit completes. Bench
+  roles and bindings removed afterwards.
+- VM editor: a Windows VM given a time zone on v1.9.1 shows the banner,
+  with its tooltip, on every section (the VM was reverted to `utc`).
+- ingress-expose guard, dry run against harv1: running image
+  `ghcr.io/rancher-sandbox/cluster-api-provider-harvester:v0.10.1` gives
+  `repair` (`removed-by-harvester`); nothing was written.
+- On the client VM: the signed archive uploaded and applied offline from
+  2.11.1 (all steps done); `harvester-status.sh` without `kubectl` exits 2
+  with the install hint; `sudo ./install.sh --install-kubectl` installs the
+  kubectl of the image (sha256 equal to `KUBECTL_SHA256`, run again: left
+  as it is), then status exits 0; the upgrade without a terminal did not
+  ask and said how to install kubectl later; the Activity lists a shutdown
+  dry run started on the host first (216 logs in the directory). The VM was
+  then rolled back to 2.11.1.
+
+### Not verified
+- No audit with more than 50 VM namespaces, nor with exec granted in only
+  some namespaces, on a real cluster.
+- The guard was not let to write on a cluster in this release (no repair
+  or removal), and no CAPHV newer than v0.10.1 was running.
+- The VM editor advice for a Linux VM and the 0.1.0 fallback refusal were
+  checked in tests only.
+- `harvester-secrets` as root with `settings.state_dir` in the
+  configuration was checked in tests only.
+
+### Errata for 2.11.1
+- The "Not verified" list of 2.11.1 was checked during its release on the
+  client VM and on harv1: the drop to `harvester-ops` with `sudo` (ids,
+  groups, session, capabilities, descriptors, `kubectl` and a planted
+  `exec` plugin run as that account, never as root), the prompt read from
+  the terminal and Ctrl-C relayed; the log, lock and Longhorn marker created
+  by `harvester-ops` and read by the console; `install.sh` closing cron, at
+  and lingering (deny files checked; cron and at were not installed there);
+  a real cold boot of harv1, where the startup put the replica rebuild back
+  by itself after 950 s of the 1200 s window; and a live audit with
+  harvester-reports 0.3.0 (harv1, 17 VMs). Python 3.6 was checked in a
+  container only.
+
 ## [2.11.1] - 2026-12-01 - Security fix for the shutdown and startup run as root, Longhorn replica rebuild restored after a slow cold boot, harvester-reports 0.3.0
 
 ### Security

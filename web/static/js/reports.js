@@ -27,6 +27,8 @@ const Reports = (() => {
   // Attribut exact du cadre (décision 341) : aucun script, origine opaque
   const SANDBOX = 'allow-popups allow-popups-to-escape-sandbox';
   const FILES = ['report.html', 'report.json', 'vms.csv', 'findings.csv'];
+  // 2.11.2 : drivers.csv, montré seulement quand le rapport le porte
+  const OPTIONAL_FILES = ['drivers.csv'];
 
   // Tables littérales : le contrôle de parité i18n ne lit que des littéraux.
   const ERR = {
@@ -39,6 +41,10 @@ const Reports = (() => {
     vm_parse_failed: () => tr('reports.err.vm_parse_failed'),
     metrics_failed: () => tr('reports.err.metrics_failed'),
     metrics_timeout: () => tr('reports.err.metrics_timeout'),
+    guest_drivers_failed: () => tr('reports.err.guest_drivers_failed'),
+    exec_forbidden: () => tr('reports.err.exec_forbidden'),
+    exec_partial: () => tr('reports.err.exec_partial'),
+    exec_unknown: () => tr('reports.err.exec_unknown'),
     cluster_unreachable: () => tr('reports.err.cluster_unreachable'),
     cluster_not_visible: () => tr('reports.err.cluster_not_visible'),
     kubeconfig_unavailable: () => tr('reports.err.kubeconfig_unavailable'),
@@ -51,7 +57,7 @@ const Reports = (() => {
     check_timeout: () => tr('reports.err.check_timeout'),
   };
   const STEP = {
-    read: () => tr('reports.step.read'), model: () => tr('reports.step.model'),
+    read: () => tr('reports.step.read'), drivers: () => tr('reports.step.drivers'), model: () => tr('reports.step.model'),
     metrics: () => tr('reports.step.metrics'), rules: () => tr('reports.step.rules'),
     done: () => tr('reports.step.done'),
   };
@@ -69,6 +75,13 @@ const Reports = (() => {
     'report.json': [() => tr('reports.dl.json'), () => tr('reports.t.dl.json')],
     'vms.csv': [() => tr('reports.dl.vms'), () => tr('reports.t.dl.vms')],
     'findings.csv': [() => tr('reports.dl.findings'), () => tr('reports.t.dl.findings')],
+    'drivers.csv': [() => tr('reports.dl.drivers'), () => tr('reports.t.dl.drivers')],
+  };
+  const EXEC = {
+    yes: ['ok', () => tr('reports.exec.yes')],
+    partial: ['warn', (e) => tr('reports.exec.partial', { n: (e.namespaces || 0) - (e.missing || []).length - (e.unchecked || 0), total: e.namespaces || 0 })],
+    no: ['fail', () => tr('reports.exec.no')],
+    unknown: ['dim', () => tr('reports.exec.unknown')],
   };
 
   let cur = null;      // { host, timer, data, scope, id, report }
@@ -230,13 +243,14 @@ const Reports = (() => {
     const tabs = cli ? `<div class="sub-tabs-inline rpt-cluster-tabs">${cl.map((c, i) => `<button type="button"
         class="sub-tab-inline${i ? '' : ' active'} tip" data-rpt-frame-cluster="${esc(c.name)}" data-tip="${esc(tr('reports.t.clusterTab'))}"
         title="${esc(tr('reports.t.clusterTab'))}">${esc(c.name)}</button>`).join('')}</div>` : '';
+    const shown = FILES.concat(OPTIONAL_FILES.filter((f) => (d.files || []).includes(f)));
     const frameSrc = `/api/reports/${enc(id)}/view` + (cli && cl.length ? `?cluster=${enc(cl[0].name)}` : '');
     cur.host.innerHTML = `<div class="card rpt-view">
         <div class="rpt-bar">
           <a href="#reports" class="btn btn-secondary btn-sm" ${tip(tr('reports.t.back'))}>${icon('arrowLeft')} ${esc(tr('reports.back'))}</a>
           <h2 class="rpt-title">${esc(when(d.created_at))}${d.label ? ` · ${esc(d.label)}` : ''}</h2>
           <span class="rpt-actions">
-            ${FILES.map((f) => `<a class="btn btn-secondary btn-sm tip" data-rpt-dl="${esc(f)}" href="/api/reports/${enc(id)}/download/${enc(f)}"
+            ${shown.map((f) => `<a class="btn btn-secondary btn-sm tip" data-rpt-dl="${esc(f)}" href="/api/reports/${enc(id)}/download/${enc(f)}"
               download data-tip="${esc(DL[f][1]())}" title="${esc(DL[f][1]())}">${icon('download')} ${esc(DL[f][0]())}</a>`).join('')}
             <button type="button" class="btn btn-secondary btn-sm tip" data-rpt-rerun data-tip="${esc(tr('reports.t.rerun'))}"
               title="${esc(tr('reports.t.rerun'))}">${icon('restart')} ${esc(tr('reports.rerun'))}</button>
@@ -321,6 +335,9 @@ const Reports = (() => {
     const all = visibleClusters();
     const chosen = new Set((preset && preset.length ? preset : []).filter((c) => all.includes(c)));
     const guest = !(cur && cur.data && cur.data.settings && cur.data.settings.guest_default === false);
+    // 2.11.2 (point 369) : pilotes invités, administrateur seulement (le
+    // serveur le refuse aussi), décoché par défaut
+    const admin = !!(cur && cur.data && cur.data.admin);
     const body = `
       <div class="form-row"><label>${esc(tr('reports.modal.clusters'))}</label>
         <div class="rpt-clusters">
@@ -334,6 +351,8 @@ const Reports = (() => {
         </div></div>
       <label class="bm-check tip" data-tip="${esc(tr('reports.t.guest'))}" title="${esc(tr('reports.t.guest'))}">
         <input type="checkbox" data-rpt-guest ${guest ? 'checked' : ''}> ${esc(tr('reports.guest'))}</label>
+      ${admin ? `<label class="bm-check tip" data-tip="${esc(tr('reports.t.drivers'))}" title="${esc(tr('reports.t.drivers'))}">
+        <input type="checkbox" data-rpt-drivers> ${esc(tr('reports.drivers'))}</label>` : ''}
       <div class="form-row"><label for="rpt-label">${esc(tr('reports.label'))}</label>
         <input id="rpt-label" type="text" maxlength="80" data-rpt-label class="tip" data-tip="${esc(tr('reports.t.label'))}"
           title="${esc(tr('reports.t.label'))}"></div>
@@ -351,6 +370,8 @@ const Reports = (() => {
     let seq = 0;
     let checked = {};
     const selected = () => [...m.querySelectorAll('[data-rpt-cl]')].filter((c) => c.checked).map((c) => c.dataset.rptCl);
+    const drivers = () => { const x = q('[data-rpt-drivers]'); return !!(x && x.checked); };
+    const flags = () => Object.assign({ guest: q('[data-rpt-guest]').checked }, drivers() ? { guest_drivers: true } : {});
     function setGo(on, why) {
       go.disabled = !on;
       wrap.dataset.tip = why;
@@ -379,7 +400,7 @@ const Reports = (() => {
       paint();
       if (!sel.length) return;
       const r = await fetch('/api/reports/check', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin', body: JSON.stringify({ clusters: sel }) });
+        credentials: 'same-origin', body: JSON.stringify(Object.assign({ clusters: sel }, flags())) });
       const d = await r.json().catch(() => ({}));
       if (n !== seq || modal !== m) return;
       if (!r.ok) { q('[data-rpt-feedback]').textContent = d.error || `HTTP ${r.status}`; return; }
@@ -389,7 +410,8 @@ const Reports = (() => {
         const box = m.querySelector(`[data-rpt-check="${CSS.escape(row.cluster)}"]`);
         if (!box) return;
         const ne = row.not_evaluable || [];
-        box.innerHTML = `${checkBadge(row)} ${ne.length ? `<details class="rpt-ne"><summary class="tip" data-tip="${esc(tr('reports.t.notEvaluable'))}"
+        const ex = row.exec && EXEC[row.exec.state] ? EXEC[row.exec.state] : null;
+        box.innerHTML = `${checkBadge(row)} ${ex ? badge(ex[0], ex[1](row.exec), tr('reports.t.exec')) : ''} ${ne.length ? `<details class="rpt-ne"><summary class="tip" data-tip="${esc(tr('reports.t.notEvaluable'))}"
           title="${esc(tr('reports.t.notEvaluable'))}">${esc(tr('reports.notEvaluable', { n: ne.length }))}</summary>
           <code>${ne.map(esc).join(', ')}</code></details>` : ''}`;
       });
@@ -404,7 +426,8 @@ const Reports = (() => {
       if (e.target.matches('[data-rpt-all]')) {
         m.querySelectorAll('[data-rpt-cl]').forEach((c) => { c.checked = e.target.checked; });
       }
-      if (e.target.matches('[data-rpt-all], [data-rpt-cl]')) schedule();
+      if (e.target.matches('[data-rpt-guest], [data-rpt-drivers]')) checked = {};
+      if (e.target.matches('[data-rpt-all], [data-rpt-cl], [data-rpt-guest], [data-rpt-drivers]')) schedule();
     });
     go.addEventListener('click', async () => {
       if (go.disabled) return;
@@ -412,7 +435,7 @@ const Reports = (() => {
       const label = q('[data-rpt-label]').value.trim();
       const r = await fetch('/api/reports', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
-        body: JSON.stringify(Object.assign({ clusters: selected(), guest: q('[data-rpt-guest]').checked }, label ? { label } : {})) });
+        body: JSON.stringify(Object.assign({ clusters: selected() }, flags(), label ? { label } : {})) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) {
         q('[data-rpt-feedback]').textContent = d.code === 'report-running' ? tr('reports.busyMine')

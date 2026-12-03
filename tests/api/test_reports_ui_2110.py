@@ -68,7 +68,9 @@ def test_server_values_escaped():
               # conditions dont les branches sont des gabarits contrôlés eux aussi
               "FILES.map(", "sc.map(", "all.map(", "withErr.map(", "c.errors.map(", "cl.map((c, i)",
               "chosen.has(", "guest ?", "d.can_delete ?", "empty\n", "ne.length ?", "m.label ?", "m.action_id ?",
-              "e.target || e.kind", "d.label ?", "sc.length > 1", "sub ?", "t ?", "i ?", "STEP[stage] ?")
+              "e.target || e.kind", "d.label ?", "sc.length > 1", "sub ?", "t ?", "i ?", "STEP[stage] ?",
+              # 2.11.2 : fichiers montrés, case des pilotes, badge exec
+              "shown.map(", "admin ?", "ex ?")
     bad = []
     for m in re.finditer(r"\$\{([^}]*)\}", JS):
         expr = m.group(1).strip()

@@ -6,6 +6,8 @@ harvester-reports 0.2.0 ») : audit, merge, render_html, render_csv,
 render_json, AuditResult (to_dict / from_dict, schema_version 1, lecture du
 report.json de 0.1.0), ClusterAudit, HarvesterReportsError > SourceError,
 ConfigError ; progress(step, message) avec read, model, metrics, rules, done ;
+2.11.2 : `collect_guest_drivers` et l'étape « drivers » de la 0.7.0, et
+drivers.csv dans render_csv (0.6.0) ;
 erreurs partielles {"code", "message", "kind"?, "target"?} aux codes stables.
 
 Strict comme la roue 0.2.0 publiée (revue 2.11.0 I-4/M-8, relu dans
@@ -171,9 +173,11 @@ _CONFIG_KEYS = ("dc_min_memory_gib", "dc_min_vcpu", "dc_name_patterns", "large_v
 
 def audit(kubeconfig=None, bundle=None, cluster_name=None, config=None, context=None, guest=True,
           drivers_csv=None, prometheus_url=None, prometheus_token=None, window="24h",
-          progress=None, timeout=60):
+          progress=None, timeout=60, collect_guest_drivers=False):
     if (kubeconfig is None) == (bundle is None):
         raise ConfigError("give exactly one of kubeconfig or bundle")
+    if collect_guest_drivers and bundle is not None:            # comme la 0.6.0
+        raise ConfigError("guest driver collection needs a live cluster (kubeconfig)")
     notify = progress or (lambda step, message: None)
     if isinstance(config, (str, os.PathLike)):
         try:
@@ -197,10 +201,13 @@ def audit(kubeconfig=None, bundle=None, cluster_name=None, config=None, context=
                                  "bundle": None if bundle is None else os.fspath(bundle),
                                  "cluster_name": cluster_name, "guest": guest, "timeout": timeout,
                                  "config": None if config is None else str(config),
+                                 "collect_guest_drivers": collect_guest_drivers,
                                  "env_kubeconfig": os.environ.get("KUBECONFIG")}) + "\n")
     notify("read", "reading support bundle" if bundle is not None else "reading the cluster through kubectl")
     if sc.get("sleep"):
         time.sleep(float(sc["sleep"]))
+    if collect_guest_drivers:                                   # 0.7.0 : étape « drivers »
+        notify("drivers", "guest drivers: 1/1")
     exc = sc.get("raise")
     if exc:
         cls = {"SourceError": SourceError, "HarvesterReportsError": HarvesterReportsError,
@@ -277,7 +284,11 @@ def render_csv(result):
     for c in result.clusters:
         for f in c.findings:
             w.writerow([_safe(c.name), f["rule_id"], f["severity"], _safe(f["target"]), _safe(f["detail"])])
-    return {"vms.csv": vms.getvalue(), "findings.csv": fnd.getvalue()}
+    drv = io.StringIO()
+    csv.writer(drv).writerow(["cluster", "namespace", "vm", "driver_name", "driver_version", "driver_date",
+                              "vendor_id", "device_id", "source", "signature"])
+    # 0.6.0 : drivers.csv (en-tête seul ici, aucune VM n'a de pilote)
+    return {"vms.csv": vms.getvalue(), "findings.csv": fnd.getvalue(), "drivers.csv": drv.getvalue()}
 
 
 def render_json(result):

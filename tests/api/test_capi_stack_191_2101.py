@@ -63,10 +63,19 @@ ANNOTATED = {"metadata": {"labels": {cs.SHIM_LABEL: "caphv-ingress-expose"},
                                "fieldsV1": {"f:metadata": {"f:annotations": {"f:kube-vip.io/vipHost": {}}}}}]}}
 
 
-def installed(kube, version="v0.10.1"):
+def installed(kube, version="v0.10.1", image="official"):
+    """Le fournisseur CAPHV et (2.11.2) son contrôleur en marche : par
+    défaut l'image publiée de la même version ; `image=None` : aucun."""
     kube.put(cs.K_CAPIPROVIDER, "caphv-system", "harvester", {
         "spec": {"name": "harvester", "type": "infrastructure", "version": version},
         "status": {"phase": "Ready", "installedVersion": version, "conditions": [{"type": "Ready", "status": "True"}]}})
+    if image == "official" and version:
+        image = f"ghcr.io/rancher-sandbox/cluster-api-provider-harvester:{version}"
+    if image and image != "official":
+        kube.put("deployments.apps", "caphv-system", "caphv-controller-manager", {
+            "metadata": {"generation": 1, "labels": {"cluster.x-k8s.io/provider": "infrastructure-harvester"}},
+            "spec": {"replicas": 1, "template": {"spec": {"containers": [{"name": "manager", "image": image}]}}},
+            "status": {"observedGeneration": 1, "updatedReplicas": 1}})
 
 
 def clusters(kube, *names):

@@ -44,7 +44,16 @@ def count(key):
     save()
     return st[key]
 if "crd" in args:
-    sys.exit(0 if st.get("crd", True) else 1)
+    # 2.11.2 : absent = réponse NotFound du serveur ; "error" = autre échec
+    crd = st.get("crd", True)
+    if crd is True:
+        sys.exit(0)
+    if crd == "error":
+        print("Unable to connect to the server: dial tcp 10.0.0.1:6443: i/o timeout", file=sys.stderr)
+        sys.exit(1)
+    print('Error from server (NotFound): customresourcedefinitions.apiextensions.k8s.io '
+          '"settings.longhorn.io" not found', file=sys.stderr)
+    sys.exit(1)
 if "daemonset" in args:
     n = count("manager_reads")
     print(1 if n >= st.get("manager_ready_after", 1) else 0, end="")

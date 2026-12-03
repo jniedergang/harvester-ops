@@ -117,9 +117,68 @@ check_deps() {
     detect_update_python >/dev/null || return 2
 
     if ! command -v kubectl >/dev/null 2>&1; then
-        warn "kubectl not found — required to operate clusters"
-        info "Install: https://kubernetes.io/docs/tasks/tools/"
+        warn "kubectl not found: the host tools (harvester-status, -shutdown, -startup...) need it"
+        info "The installer offers the kubectl of the console image once it is loaded (or: sudo ./install.sh --install-kubectl)"
     fi
+}
+
+# 2.11.2 (point 364) : l'image de la console porte un kubectl (version et
+# somme épinglées dans container/Containerfile). Sur demande seulement, il
+# est copié dans $PREFIX pour les outils de l'hôte : fichier temporaire du
+# même répertoire, comparé à la somme KUBECTL_SHA256 du Containerfile du
+# paquet et vérifié par `kubectl version --client`, puis renommé.
+# Rend 2 sur un échec : les appelants de l'installation et de la mise à jour
+# le disent par un avertissement et continuent (kubectl est facultatif).
+#   offer_packaged_kubectl [ask|force]
+#   ask   : question, non par défaut (installation, sans effet sans terminal)
+#   force : sans question (sudo ./install.sh --install-kubectl)
+PACKAGED_IMAGE="localhost/harvester-ops:latest"
+offer_packaged_kubectl() {
+    local mode="${1:-ask}" dest="${HOPS_KUBECTL_DEST:-$PREFIX/kubectl}" runtime tmp want got
+    if command -v kubectl >/dev/null 2>&1; then
+        [[ "$mode" == force ]] && info "kubectl already installed: $(command -v kubectl)"
+        return 0
+    fi
+    if [[ -e "$dest" ]]; then
+        warn "$dest already exists: left as it is"
+        return 0
+    fi
+    runtime="${CONTAINER_RUNTIME:-}"
+    if [[ -z "$runtime" ]]; then
+        runtime="$(detect_container_runtime 2>/dev/null)" || runtime=""
+    fi
+    if [[ -z "$runtime" ]] || ! "$runtime" image inspect "$PACKAGED_IMAGE" >/dev/null 2>&1; then
+        warn "kubectl not found and no console image ($PACKAGED_IMAGE) to take it from: install kubectl for the host tools"
+        return 0
+    fi
+    if [[ "$mode" != force ]] && ! prompt_yesno "kubectl is missing on this host. Install the kubectl of the console image into $dest?" "N"; then
+        info "Host tools need kubectl: install it, or run sudo ./install.sh --install-kubectl later"
+        return 0
+    fi
+    want="$(sed -n 's/^ARG KUBECTL_SHA256=\([0-9a-f]\{64\}\)$/\1/p' "$SCRIPT_DIR/container/Containerfile" 2>/dev/null | head -n1)" || want=""
+    if [[ -z "$want" ]]; then
+        err "No KUBECTL_SHA256 in $SCRIPT_DIR/container/Containerfile: kubectl not copied"
+        return 2
+    fi
+    tmp="$(mktemp "$(dirname -- "$dest")/.kubectl.XXXXXX")" || return 2
+    if ! "$runtime" run --rm --network none --entrypoint cat "$PACKAGED_IMAGE" /usr/local/bin/kubectl > "$tmp"; then
+        rm -f -- "$tmp"
+        err "Could not copy kubectl out of $PACKAGED_IMAGE"
+        return 2
+    fi
+    got="$(sha256sum -- "$tmp" 2>/dev/null)" || got=""
+    got="${got%% *}"
+    if [[ "$got" != "$want" ]]; then
+        rm -f -- "$tmp"
+        err "kubectl of $PACKAGED_IMAGE does not match KUBECTL_SHA256 of container/Containerfile: not installed"
+        return 2
+    fi
+    if ! chmod 0755 "$tmp" || ! "$tmp" version --client >/dev/null 2>&1 || ! mv -fT -- "$tmp" "$dest"; then
+        rm -f -- "$tmp"
+        err "Could not install the kubectl of $PACKAGED_IMAGE into $dest"
+        return 2
+    fi
+    ok "kubectl of the console image installed: $dest"
 }
 
 # -----------------------------------------------------------------------------
@@ -662,9 +721,11 @@ install_secrets_agent() {
         || warn "could not enable the secret store agent (OpenBao from the web UI unavailable; use sudo harvester-secrets)"
 }
 
-# v1.82.0 : mise à jour non interactive, lancée par l'agent (ou à la main) :
-# scripts, image, fournisseurs embarqués, unités. Ne touche jamais à la
-# configuration, aux comptes, aux certificats ni au pare-feu.
+# v1.82.0 : mise à jour lancée par l'agent (ou à la main) : scripts, image,
+# fournisseurs embarqués, unités. Ne touche jamais à la configuration, aux
+# comptes, aux certificats ni au pare-feu. Seule question (2.11.2) : poser le
+# kubectl de l'image s'il manque, sans effet sans terminal (cas de l'agent) ;
+# un échec de cette copie n'arrête pas la mise à jour.
 upgrade() {
     require_root
     detect_update_python >/dev/null || return 2
@@ -676,6 +737,7 @@ upgrade() {
     harden_service_account
     install_bundles
     install_web_ui
+    offer_packaged_kubectl ask || warn "kubectl not installed (optional)"
     if [[ -f "$SYSTEMD_DIR/harvester-ops.service" ]]; then
         write_container_service || return 2
     fi
@@ -811,6 +873,11 @@ main() {
         upgrade
         return
     fi
+    if [[ "${1:-}" == "--install-kubectl" ]]; then
+        require_root
+        offer_packaged_kubectl force
+        return
+    fi
     require_root
 
     cat <<EOF
@@ -832,6 +899,7 @@ EOF
 
     if prompt_yesno "Install the Web UI (recommended)?" "Y"; then
         install_web_ui
+        offer_packaged_kubectl ask || warn "kubectl not installed (optional)"
         setup_basic_auth
         setup_tls
         secure_config
@@ -864,8 +932,9 @@ Next steps:
      The web UI reads them as the ${C_BOLD}harvester-ops${C_RESET} account: its service makes
      them readable by that account's group at each start, so restart it
      (${C_BOLD}systemctl restart harvester-ops${C_RESET}) after adding one.
-  4. Test: ${C_BOLD}harvester-status --cluster <name>${C_RESET}
-  5. Dry-run: ${C_BOLD}harvester-shutdown --cluster <name> --dry-run --yes${C_RESET}
+  4. Test: ${C_BOLD}sudo $PREFIX/harvester-status --cluster <name>${C_RESET}
+  5. Dry-run: ${C_BOLD}sudo $PREFIX/harvester-shutdown --cluster <name> --dry-run --yes${C_RESET}
+     (full path: sudo's secure_path may leave out $PREFIX)
 
 Documentation: $INSTALL_DIR/docs/en/ (English) and $INSTALL_DIR/docs/fr/ (Français)
 

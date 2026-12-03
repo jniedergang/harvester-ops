@@ -41,6 +41,28 @@ Delete the offending pod (or its parent workload) before continuing.
 
 The node OS is already down or unreachable. The script logs a warning but continues — manual verification recommended.
 
+### `sudo harvester-status` is not found
+
+sudo's `secure_path` leaves out `/usr/local/bin` on openSUSE and SLES. Give
+the full path: `sudo /usr/local/bin/harvester-status --cluster <name>`.
+
+### "kubectl not found in PATH" (exit code 2, 2.11.2)
+
+The host tools need `kubectl` on the host, and `install.sh` does not put
+one there by itself. Install it, or copy the one of the console image:
+`sudo ./install.sh --install-kubectl` from the extracted archive. Before
+2.11.2, `harvester-status` said "Longhorn not installed" and exited 0 in
+this case, and the shutdown said the API was unreachable.
+
+### "Longhorn not read: ..." (2.11.2)
+
+The tool could not tell whether Longhorn is installed: the API did not
+answer or refused the read. The message gives the first line of the error.
+A startup or `--restore-only` then keeps the Longhorn marker (exit code 1
+for `--restore-only`): the console completes the restore later. "Longhorn
+not installed" is only said when the server answers that the Longhorn
+resource does not exist.
+
 ### `sudo harvester-...` exits with 77 or cannot read a file (2.11.1)
 
 Run as root, the tools re-run as `harvester-ops` before reading any
@@ -400,6 +422,24 @@ is read again only every 15 minutes. When CAPHV v1.10.0 or later is
 installed (it reads `rke2-traefik`), the same guard removes the stand-in
 (`capi-shim-auto-remove:<cluster>`), only if it still carries the console
 label, no other manager, and the uid just read.
+
+Since 2.11.2 the guard judges the CAPHV controller that **runs** before the
+provider object, which a test bench can leave on another version. The
+controller is the deployment of the provider namespace with the label
+`cluster.x-k8s.io/provider=infrastructure-harvester` (container `manager`).
+While its image cannot be read, the guard does nothing and the plan says
+why: `caphv-rolling-out` (rollout in progress), `caphv-several-images`,
+`caphv-deployment-not-found`, `caphv-deployment-unreadable`. The provider
+object is not read in their place. The guard recreates the stand-in only
+when the running image is the published v0.10.1 (repository
+`cluster-api-provider-harvester`, a registry mirror is fine, never a local
+registry: `localhost`, `localhost:<port>`, `127.*` or `[::1]` as first path
+component). It removes its own stand-in when the running version is newer
+than v0.10.1: the image tag when it is a version (`v1.10.0-test.3` counts),
+else the provider object (tag `latest`, digest alone). Anything else (a
+`localhost/caphv:<tag>` build under a provider object at v0.10.1) does
+nothing (`caphv-version-unknown`). The manual **Repair** follows the same
+rule and refuses (`caphv-version`).
 
 Kill-switch, without restart: `capi: {auto_repair_shim: false}` in
 `config.yaml`. Only a real `false` turns it off; any other value is logged
@@ -1054,10 +1094,20 @@ administrator run the audit. Seen on harv1 with a delegated identity
 limited to `default`: 5 `read_failed`, 0 VMs, 17 rules with nothing
 evaluated; the report said so and was stored as **Not read**.
 
+### New rules not evaluable after an upgrade (`read_failed` on some kinds)
+
+The audit account was set up for an older harvester-reports. Its role lacks
+the kinds read since (VM instance migrations, volume claims, storage
+classes, backups, VLAN configs, cluster networks, Longhorn, launcher pods):
+each is a `Forbidden` and the rules that need it are not evaluable. Re-apply
+`examples/rbac-readonly.yaml` of the version the console embeds (0.7.0 in
+2.11.2) on every harvester-reports upgrade, and
+`examples/rbac-guest-drivers.yaml` if guest drivers are collected.
+
 ### An audit takes minutes on one cluster
 
 A cluster whose API server accepts the connection but never answers costs
-six times `kubectl_timeout_s` (one per kind read: 6 minutes with the
+fifteen times `kubectl_timeout_s` (one per kind read: 15 minutes with the
 default 60 s) before it is reported `read_timeout`. Lower
 `kubectl_timeout_s` in `<state>/reports-settings.json` (10 s at least, read
 at each launch), or leave that cluster out. `run_timeout_min` (30) stops

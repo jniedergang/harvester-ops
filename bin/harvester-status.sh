@@ -209,10 +209,14 @@ cat <<EOF
 
 ${C_BOLD}Longhorn volumes:${C_RESET}
 EOF
-if kc_quiet get crd volumes.longhorn.io >/dev/null 2>&1; then
+lh_crd_probe volumes.longhorn.io
+if [[ "$LH_CRD_STATE" == present ]]; then
     kc_quiet -n longhorn-system get volumes.longhorn.io --no-headers 2>/dev/null | \
         awk '{print $2}' | sort | uniq -c || echo "  (aucun)"
+elif [[ "$LH_CRD_STATE" == absent ]]; then
+    echo "  (Longhorn non installé / not installed)"
 else
-    echo "  (Longhorn non installé)"
+    # 2.11.2 : une erreur de lecture n'est jamais « non installé »
+    echo "  (Longhorn non lu / not read: $LH_CRD_ERR)"
 fi
 echo

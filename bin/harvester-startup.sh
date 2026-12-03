@@ -100,7 +100,16 @@ if [[ "$RESTORE_ONLY" == "1" ]]; then
         acquire_cluster_lock "rebuild-restore"
     fi
     emit_event "rebuild-restore" "running" "Re-enable Longhorn replica rebuild (wait up to ${LH_RESTORE_TIMEOUT}s)"
-    if ! kc_quiet get crd settings.longhorn.io >/dev/null 2>&1; then
+    lh_crd_probe settings.longhorn.io
+    if [[ "$LH_CRD_STATE" == unknown ]]; then
+        # 2.11.2 : API injoignable ou refus : le marqueur reste, la garde de
+        # la console réessaiera (avant, il était effacé comme si Longhorn
+        # n'existait pas)
+        emit_event "rebuild-restore" "error" "Longhorn not read: $LH_CRD_ERR"
+        log_error "Longhorn non lu / not read ($LH_CRD_ERR) : marqueur gardé"
+        exit 1
+    fi
+    if [[ "$LH_CRD_STATE" == absent ]]; then
         [[ "$DRY_RUN" == "1" ]] || lh_marker clear || true
         emit_event "rebuild-restore" "skipped" "Longhorn not installed"
         log_info "Pas de CRD Longhorn : rien à rétablir"
@@ -277,15 +286,19 @@ step_restore_cluster_state() {
     # (marqueur), relecture ; en cas d'échec, le marqueur reste et la console
     # termine le rétablissement (lh_rebuild_restore, common.sh).
     local rebuild_ok=0
-    if kc_quiet get crd settings.longhorn.io >/dev/null 2>&1; then
+    lh_crd_probe settings.longhorn.io
+    if [[ "$LH_CRD_STATE" == present ]]; then
         log_info "Réactivation du rebuild Longhorn (attente de Longhorn jusqu'à ${LH_RESTORE_TIMEOUT} s)"
         if lh_rebuild_restore "$LH_RESTORE_TIMEOUT" "restore"; then
             rebuild_ok=1
         fi
-    else
+    elif [[ "$LH_CRD_STATE" == absent ]]; then
         rebuild_ok=1          # pas de Longhorn sur ce cluster : rien à restaurer
         [[ "$DRY_RUN" == "1" ]] || lh_marker clear || true
         log_info "Pas de CRD Longhorn — étape sans objet"
+    else
+        # 2.11.2 : lecture en échec, le marqueur reste (la console termine)
+        log_warn "Longhorn non lu / not read ($LH_CRD_ERR) : rebuild non rétabli, marqueur gardé"
     fi
 
     local uncordon_failed=0

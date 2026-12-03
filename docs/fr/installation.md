@@ -196,15 +196,29 @@ Déclarer chaque cluster avec son nom, le chemin du kubeconfig, les credentials 
 ### 5. Tester la connectivité (read-only)
 
 ```bash
-harvester-status --cluster prod
+sudo /usr/local/bin/harvester-status --cluster prod
 ```
 
-Vous devez voir les nodes, VMs et volumes Longhorn.
+Vous devez voir les nodes, VMs et volumes Longhorn. Donnez le chemin
+complet avec `sudo` : son `secure_path` peut ne pas contenir
+`/usr/local/bin` (openSUSE, SLES), et `sudo harvester-status` est alors
+introuvable.
+
+Les outils de l'hôte ont besoin de `kubectl` et de `yq` sur l'hôte.
+L'installeur n'y pose pas de `kubectl` de lui-même (2.11.2) : s'il manque et
+que l'image de la console est chargée, il propose de copier celui de l'image
+(version et somme épinglées à la construction) dans `/usr/local/bin`,
+réponse **non** par défaut. Le binaire copié est comparé à la somme
+`KUBECTL_SHA256` de `container/Containerfile` dans l'archive avant d'être mis
+en place. Si la copie échoue, l'installation ou la mise à jour le dit par un
+avertissement et continue. Plus tard : `sudo ./install.sh --install-kubectl`
+depuis l'archive décompressée. Sans `kubectl`, les outils s'arrêtent avec le
+code 2 et le disent ; ils ne disent plus « Longhorn non installé ».
 
 ### 6. Valider avec un dry-run
 
 ```bash
-harvester-shutdown --cluster prod --dry-run --yes
+sudo /usr/local/bin/harvester-shutdown --cluster prod --dry-run --yes
 ```
 
 Affiche toutes les commandes qui seraient exécutées, sans rien faire.

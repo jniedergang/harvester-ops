@@ -1714,6 +1714,17 @@ Harvester refuse alors de le rendre (« already in use with vm »). Harvester
 désactiver, et le dit dans le dock. L'allocation d'une VM en marche compte
 toujours.
 
+Depuis la 2.11.2, l'éditeur de VM avertit, sur chaque section, quand la VM
+pose un fuseau horaire (`spec.domain.clock.timezone`) sur Harvester 1.9.x :
+l'image virt-launcher de ces versions n'a pas de données de fuseaux, le
+réglage est donc ignoré et l'horloge de l'invité tourne en UTC (règle
+`WIN-CLOCK-UTC` de harvester-reports). Le conseil suit l'OS de la VM
+(label `harvesterhci.io/os`) : sous Windows, `RealTimeIsUniversal=1` dans
+l'invité ; sous Linux, garder l'horloge matérielle en UTC et régler le
+fuseau dans l'invité (`timedatectl set-timezone`) ; sans OS déclaré, les
+deux. Les autres versions ne
+montrent rien ; la version est lue à l'ouverture de l'éditeur.
+
 Les pages GPU (vGPU, SR-IOV GPU, MIG) ne sont pas livrées : aucun GPU que
 Harvester sait gérer n'est sur les bancs, rien n'a donc pu être essayé en
 réel.
@@ -2582,7 +2593,9 @@ Voir « Paquets d'artefacts et registres (2.6.0) » plus bas.
   seule, tracé dans l'Activité (`capi-shim-auto-repair:<cluster>`),
   dès que le fournisseur CAPHV est installé (même avant le premier cluster
   Cluster API) et hors mise à jour de Harvester, et le retire une fois CAPHV v1.10.0 installé (interrupteur
-  `capi.auto_repair_shim: false` dans `config.yaml`).
+  `capi.auto_repair_shim: false` dans `config.yaml`). Depuis la 2.11.2, elle juge d'abord l'image du
+  contrôleur CAPHV en marche : elle ne recrée le remplaçant que pour la v0.10.1 publiée, et retire le sien
+  pour une version en marche plus récente.
 - **Les restes d'une installation antérieure** à côté de Turtles (un second
   cœur Cluster API, des webhooks aux certificats expirés) sont repérés ; un
   administrateur peut les retirer depuis l'onglet Installation. Rien de ce
@@ -5432,7 +5445,7 @@ Détails, limites et ce qui n'a pas été vérifié :
 ## 13. Rapports : audits des VMs (console + CLI, 2.11.0)
 
 Un audit en lecture seule des VMs d'un ou de plusieurs clusters par
-harvester-reports (roue embarquée et épinglée : 0.3.0 depuis la 2.11.1),
+harvester-reports (roue embarquée et épinglée : 0.7.0 depuis la 2.11.2),
 gardé en un seul rapport combiné : une partie et des compteurs par cluster,
 des totaux, et ce qui n'a pas pu être lu montré par cluster. 27 règles
 depuis la 2.11.1, 18 en 2.11.0 (matériel émulé, réglages Windows,

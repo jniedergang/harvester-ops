@@ -160,6 +160,7 @@ detect_update_python() { echo "$HOST_PYTHON"; }
 info() { :; }; ok() { :; }; warn() { :; }; err() { echo "$*" >&2; }
 install_scripts() { :; }; setup_service_account() { :; }; harden_service_account() { :; }; install_bundles() { :; }
 install_update_agent() { :; }; install_secrets_agent() { :; }; install_uninstaller() { :; }
+offer_packaged_kubectl() { :; }   # 2.11.2 : copie du kubectl de l'image, testée à part
 CONTAINER_RUNTIME=""
 upgrade
 '''

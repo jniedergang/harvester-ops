@@ -330,6 +330,13 @@ def shim_drift(kube, wanted=(), clusters=(), states=None):
             "clusters_at_risk": _caphv_clusters(clusters) if needed and not present else []}
 
 
+def _provider_states(kube):
+    try:
+        return [provider_state(p) for p in kube.list(K_CAPIPROVIDER)]
+    except KubeError:
+        return []
+
+
 def repair_shim(kube, wanted, step):
     """Action `repair-shim` : repose le service de remplacement quand
     `shim_drift` le dit nécessaire et absent. Refus (RuntimeError) : service
@@ -349,6 +356,13 @@ def repair_shim(kube, wanted, step):
             "Harvester has its own ingress-expose" if d["present"] else
             "no installed provider needs ingress-expose"))
         return d
+    # 2.11.2 (point 368) : même règle que la garde, sur le contrôleur en marche
+    caphv = next((p for p in (_provider_states(kube)) if (p["type"], p["name"]) == CAPHV), None) or {}
+    image, why = caphv_running_image(kube, caphv.get("namespace") or "caphv-system")
+    if caphv_shim_verdict(image, caphv.get("version")) != "needs-shim":
+        raise RuntimeError(f"caphv-version: the running CAPHV ({image or why or 'unknown image'}) is not a "
+                           f"release known to read ingress-expose ({', '.join(CAPHV_SHIM_RELEASES)}); the "
+                           "console does not recreate it")
     if not d["vip"]:
         raise RuntimeError("cannot find the Harvester VIP (services kube-system/rke2-traefik "
                            "and ingress-expose have no address)")
@@ -422,20 +436,131 @@ def caphv_reads_traefik(version):
     return v is not None and v >= CAPHV_SHIM_FREE
 
 
+# 2.11.2 (point 368) : la garde décide d'abord sur l'image du contrôleur
+# CAPHV EN MARCHE, pas sur l'objet fournisseur. Vu sur harv1 le 03/12/2026 :
+# le banc CAPHV posait un build de développement (image
+# `localhost/caphv:<tag>`) sous un objet fournisseur resté en v0.10.1, puis
+# sous une fausse version `v0.10.NNN` ; la garde a recréé le faux service,
+# qui casse toute version qui lit le statut d'ingress-expose. Règle :
+# - recréer seulement pour une version publiée connue EXACTEMENT, lue sur
+#   l'étiquette de l'image en marche (CAPHV_SHIM_RELEASES ; un miroir de
+#   registre est accepté, jamais un registre local : premier composant
+#   `localhost`, `localhost:<port>`, `127.*` ou `[::1]`) ;
+# - rien tant que l'image en marche n'est pas lue (déploiement en cours de
+#   déroulement, plusieurs images, déploiement introuvable ou illisible) :
+#   l'objet fournisseur n'est jamais lu à sa place (revue 2.11.2 M-1) ;
+# - retirer NOTRE service (étiquette, aucun autre gestionnaire, uid en
+#   précondition) quand la version en marche est plus récente que v0.10.1 :
+#   étiquette de l'image si elle est une version, sinon (étiquette `latest`,
+#   `all1`, empreinte seule) version de l'objet fournisseur ; une
+#   préversion (v1.10.0-test.N) compte pour sa version ;
+# - sinon (étiquette illisible et objet fournisseur sans version) : rien.
+CAPHV_SHIM_RELEASES = ("v0.10.1",)
+CAPHV_LAST_SHIM = (0, 10, 1)
+CAPHV_IMAGE_NAME = "cluster-api-provider-harvester"
+CAPHV_DEPLOY_SELECTOR = "cluster.x-k8s.io/provider=infrastructure-harvester"
+_ANY_VERSION_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$")
+
+
+def _image_parts(image):
+    """(dépôt, étiquette) d'une référence d'image ; l'empreinte (`@sha256:`)
+    est retirée, l'étiquette vaut "" quand il n'y en a pas."""
+    ref = str(image or "").strip().split("@", 1)[0]
+    slash = ref.rfind("/")
+    colon = ref.rfind(":")
+    if colon > slash:
+        return ref[:colon], ref[colon + 1:]
+    return ref, ""
+
+
+def _local_registry(repo):
+    """Vrai si le premier composant du dépôt désigne un registre local
+    (`localhost`, `localhost:5000`, `127.0.0.1:5000`, `[::1]:5000`) : une
+    image construite ou poussée sur la machine n'est jamais une version
+    publiée, quelle que soit son étiquette."""
+    if "/" not in repo:
+        return False
+    host = repo.split("/", 1)[0].lower()
+    return (host == "localhost" or host.startswith("localhost:") or host.startswith("127.")
+            or host == "[::1]" or host.startswith("[::1]:"))
+
+
+def _any_version(v):
+    """(majeur, mineur, correctif) d'une version, préversion comprise
+    (`v1.10.0-test.3` -> (1, 10, 0)), None pour une chaîne illisible."""
+    m = _ANY_VERSION_RE.match(str(v or "").strip())
+    return tuple(int(x) for x in m.group(1, 2, 3)) if m else None
+
+
+def caphv_running_image(kube, namespace="caphv-system"):
+    """(image, raison) du contrôleur CAPHV en marche : déploiement du
+    namespace à l'étiquette `cluster.x-k8s.io/provider=infrastructure-
+    harvester`, conteneur `manager` (ou le seul). (None, raison) : aucun
+    déploiement, plusieurs images, déploiement en cours de déroulement,
+    lecture refusée."""
+    try:
+        deps = kube.list("deployments.apps", namespace, selector=CAPHV_DEPLOY_SELECTOR)
+    except KubeError:
+        return None, "caphv-deployment-unreadable"
+    deps = [d for d in deps if _labels(d).get("cluster.x-k8s.io/provider") == "infrastructure-harvester"]
+    images = set()
+    for d in deps:
+        md, spec, st = d.get("metadata") or {}, d.get("spec") or {}, d.get("status") or {}
+        want = spec.get("replicas", 1)
+        if (st.get("observedGeneration") is not None and md.get("generation") is not None
+                and st["observedGeneration"] < md["generation"]) or st.get("updatedReplicas", want) != want:
+            return None, "caphv-rolling-out"
+        ctrs = ((spec.get("template") or {}).get("spec") or {}).get("containers") or []
+        mgr = [c for c in ctrs if c.get("name") == "manager"] or (ctrs if len(ctrs) == 1 else [])
+        images.update(c.get("image") for c in mgr if c.get("image"))
+    if not images:
+        return None, "caphv-deployment-not-found"
+    if len(images) > 1:
+        return None, "caphv-several-images"
+    return images.pop(), None
+
+
+def caphv_shim_verdict(image, provider_version):
+    """Ce que la version de CAPHV en marche demande : `needs-shim` (version
+    publiée connue exactement, lue sur l'image), `reads-traefik` (plus
+    récente que v0.10.1 : notre service la casse) ou `unknown`. Sans image
+    lue : `unknown`, la version de l'objet fournisseur ne sert qu'à dater
+    une image dont l'étiquette n'est pas une version."""
+    if not image:
+        return "unknown"
+    repo, tag = _image_parts(image)
+    official = repo.rsplit("/", 1)[-1] == CAPHV_IMAGE_NAME and not _local_registry(repo)
+    if official and tag in CAPHV_SHIM_RELEASES:
+        return "needs-shim"
+    v = _any_version(tag)
+    if v is None:
+        v = _any_version(provider_version)
+    if v is not None and v > CAPHV_LAST_SHIM:
+        return "reads-traefik"
+    return "unknown"
+
+
 def shim_guard_plan(kube, wanted=()):
     """Ce que la garde automatique ferait sur ce cluster, en lecture seule :
     {"action": "repair" | "remove" | None, "reason", "caphv", "vip",
     "clusters"}.
 
-    - `remove` : CAPHV installé en v1.10.0 stable ou plus, et le service de
+    2.11.2 : la version en marche est lue d'abord sur l'image du contrôleur
+    (caphv_running_image, caphv_shim_verdict) ; tant qu'elle n'est pas lue
+    (déroulement, plusieurs images, déploiement introuvable ou illisible),
+    rien n'est fait, quelle que soit la version de l'objet fournisseur.
+    - `remove` : CAPHV en marche plus récent que v0.10.1, et le service de
       la console encore là (étiquette SHIM_LABEL, aucun autre gestionnaire).
-    - `repair` : `shim_drift` dit la pose possible (CAPHV du paquet qui porte
+    - `repair` : image en marche d'une version publiée connue exactement
+      (v0.10.1), `shim_drift` dit la pose possible (CAPHV du paquet qui porte
       le contournement, service absent, VIP connue) et aucune mise à jour de
       Harvester n'est en cours. Décision 361 B : la pile CAPHV installée
       suffit, même sans cluster enfant (le premier cluster en a besoin pour
       finir sa création) ; `clusters` ne sert qu'au message.
     Raisons sans action : `no-caphv`, `foreign`, `present`, `not-needed`,
-    `no-vip`, `upgrade-running`."""
+    `no-vip`, `upgrade-running`, et (2.11.2) `caphv-version-unknown`,
+    `caphv-rolling-out`, `caphv-several-images`, `caphv-deployment-not-found`,
+    `caphv-deployment-unreadable`."""
     import hv_upgrade
     try:
         states = [provider_state(p) for p in kube.list(K_CAPIPROVIDER)]
@@ -443,10 +568,19 @@ def shim_guard_plan(kube, wanted=()):
         states = []
     caphv = next((s for s in states if (s["type"], s["name"]) == CAPHV), None)
     out = {"action": None, "reason": "no-caphv", "caphv": (caphv or {}).get("version"), "vip": None,
-           "clusters": []}
+           "clusters": [], "caphv_image": None}
     if caphv is None:
         return out
-    if caphv_reads_traefik(caphv["version"]):
+    # 2.11.2 (point 368) : l'image en marche d'abord, l'objet fournisseur ensuite
+    image, why = caphv_running_image(kube, caphv.get("namespace") or "caphv-system")
+    out["caphv_image"] = image
+    # revue M-1 : sans image lue (why), le verdict est `unknown` et la raison
+    # est celle de la lecture ; l'objet fournisseur ne décide jamais seul
+    verdict = caphv_shim_verdict(image, caphv["version"])
+    if verdict == "unknown":
+        out["reason"] = why or "caphv-version-unknown"
+        return out
+    if verdict == "reads-traefik":
         svc = kube.get("services", SHIM_NS, SHIM_NAME, managed_fields=True)
         ours = svc is not None and _labels(svc).get(SHIM_LABEL) == "caphv-ingress-expose"
         if not ours:

@@ -1253,10 +1253,11 @@ ROLE_RANK = {"viewer": 0, "operator": 1, "admin": 2}
 SECRETS_ACTION_PREFIX = "secrets:"
 
 
-def _action_hidden(label, result=None):
-    """Action cachée à la personne : liste, détail, flux, Activité."""
+def _action_hidden(label, result=None, role=None):
+    """Action cachée à la personne : liste, détail, flux, Activité. `role` :
+    celui de la personne, lu une fois par l'appelant (sinon current_role())."""
     label = str(label or "")
-    if ROLE_RANK.get(current_role(), 0) >= ROLE_RANK["admin"]:
+    if ROLE_RANK.get(current_role() if role is None else role, 0) >= ROLE_RANK["admin"]:
         return False
     # relecture des corrections finales m10 : les journaux de l'agent des
     # secrets (`secrets-agent-<date>.log`, dont l'action vaut le nom) aussi
@@ -4996,6 +4997,28 @@ def _cluster_join_url(cluster):
     if not vip:
         return None, "vip-unreadable"
     return (f"https://[{vip}]:443" if ":" in vip else f"https://{vip}:443"), None
+
+
+# 2.11.2 (point 366) : Harvester 1.9.x lance les VMs avec une image
+# virt-launcher sans données de fuseaux (tzdata) : `spec.domain.clock.timezone`
+# y est ignoré et l'invité démarre en UTC (règle WIN-CLOCK-UTC de
+# harvester-reports 0.5.0 et plus, réglage `launcher_images_without_tzdata`,
+# vérifié en labo sur Harvester 1.9.1). L'éditeur de VM le dit pour ces
+# versions seulement.
+VM_TZ_IGNORED_VERSIONS = ("v1.9.x",)
+
+
+@app.route("/api/clusters/<cluster>/vm-advisories")
+@requires_auth
+@_rate_limit("60/minute")
+def api_cluster_vm_advisories(cluster):
+    """Avertissements de l'éditeur de VM liés à la version du cluster, lus à
+    l'ouverture de l'éditeur : {harvester_version, clock_timezone_ignored}."""
+    if cluster not in _visible_cluster_names():
+        return jsonify({"error": "unknown cluster"}), 404
+    version = _cluster_harvester_version(cluster)
+    ignored = bool(version) and any(_version_matches_glob(version, g) for g in VM_TZ_IGNORED_VERSIONS)
+    return jsonify({"cluster": cluster, "harvester_version": version or None, "clock_timezone_ignored": ignored})
 
 
 @app.route("/api/clusters/<cluster>/join-url")
@@ -14679,9 +14702,11 @@ def api_activity():
     f_q = (request.args.get("q") or "").strip()
     filtering = any((f_cluster, f_status, f_action, f_q))
     nested = not filtering
+    role = current_role()
 
     def keep(e):
-        return not _action_hidden(e.get("action"), e.get("result")) and _activity_matches(e, f_cluster, f_status, f_action, f_q)
+        return (not _action_hidden(e.get("action"), e.get("result"), role=role)
+                and _activity_matches(e, f_cluster, f_status, f_action, f_q))
 
     with ACTIONS_LOCK:
         runs = list(ACTIONS.values())
@@ -14733,9 +14758,9 @@ def api_activity():
     # Filesystem log files (CLI runs + previous Flask sessions)
     all_logs = []
     if LOG_DIR.exists() and not f_parent:
-        for p in sorted(LOG_DIR.glob("*.log"), reverse=True)[:200]:
+        for p, st in _recent_log_files(role=role):
             try:
-                all_logs.append(_log_file_entry(p, p.stat()))
+                all_logs.append(_log_file_entry(p, st))
             except OSError:
                 pass
 
@@ -14775,6 +14800,41 @@ def api_activity():
     })
 
 
+ACTIVITY_LOG_FILES_MAX = 200
+
+
+def _recent_log_files(limit=ACTIVITY_LOG_FILES_MAX, role=None):
+    """[(chemin, stat)] des journaux `*.log` de LOG_DIR, les plus récents
+    d'abord (date de modification, puis nom), au plus `limit`. `role`
+    (revue 2.11.2 M-9) : les journaux cachés à ce rôle (agent des secrets
+    sous admin) sont écartés AVANT la limite, sinon ils prendraient les
+    places des journaux qu'il voit. Sans `role` : tous (facettes). 2.11.2
+    (point 363) : le tri par NOM mettait devant les `update-*` et
+    `secrets-agent-*`, et les journaux datés (`<horodatage>-<cluster>-
+    <action>.log`, outils lancés sur l'hôte) n'avaient plus de place sous
+    la limite. Un fichier disparu entre la liste et le stat est ignoré."""
+    found = []
+    try:
+        with os.scandir(LOG_DIR) as it:
+            for e in it:
+                if not e.name.endswith(".log"):
+                    continue
+                if role is not None:
+                    m = _LOG_NAME_RE.match(e.name)
+                    if _action_hidden(m.group("action") if m else e.name[:-len(".log")], role=role):
+                        continue
+                try:
+                    if not e.is_file(follow_symlinks=False):
+                        continue
+                    found.append((e.stat(follow_symlinks=False), e.name))
+                except OSError:
+                    continue
+    except OSError:
+        return []
+    found.sort(key=lambda x: (x[0].st_mtime, x[1]), reverse=True)
+    return [(LOG_DIR / name, st) for st, name in found[:limit]]
+
+
 def _activity_facets(report_scopes=True):
     """Clusters, statuts et actions présents dans l'historique.
     `report_scopes=False` : la portée des audits (`report-run:*`, leur
@@ -14796,7 +14856,7 @@ def _activity_facets(report_scopes=True):
                 clusters.add(a.cluster)
             statuses.add(a.status); actions.add(a.action)
     if LOG_DIR.exists():
-        for p in list(LOG_DIR.glob("*.log"))[:200]:
+        for p, _st in _recent_log_files():
             m = _LOG_NAME_RE.match(p.name)
             if m:
                 clusters.add(m.group("cluster")); actions.add(m.group("action"))
@@ -24770,7 +24830,8 @@ REPORT_DELETE_PREFIX = "report-delete:"
 REPORT_CSP = ("default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; "
               "form-action 'none'; frame-ancestors 'self'; sandbox allow-popups allow-popups-to-escape-sandbox")
 REPORT_TYPES = {"report.html": "text/html; charset=utf-8", "report.json": "application/json",
-                "vms.csv": "text/csv; charset=utf-8", "findings.csv": "text/csv; charset=utf-8"}
+                "vms.csv": "text/csv; charset=utf-8", "findings.csv": "text/csv; charset=utf-8",
+                "drivers.csv": "text/csv; charset=utf-8"}
 _REPORT_RUNNING = ("starting", "running")
 
 
@@ -24901,21 +24962,48 @@ def api_reports_list():
                     "mode": _reports_mode()})
 
 
+def _reports_flags(body):
+    """`guest` et `guest_drivers` du corps : (guest, drivers, None) ou
+    (None, None, réponse). 2.11.2 (point 369) : la collecte des pilotes
+    invités (exec dans les pods virt-launcher) est réservée à
+    l'administrateur, contrôlé ici, côté serveur."""
+    guest = body.get("guest")
+    if guest is not None and not isinstance(guest, bool):
+        return None, None, (jsonify({"error": "guest expects true or false", "code": "invalid-guest"}), 400)
+    drivers = body.get("guest_drivers", False)
+    if not isinstance(drivers, bool):
+        return None, None, (jsonify({"error": "guest_drivers expects true or false",
+                                     "code": "invalid-guest-drivers"}), 400)
+    if drivers and current_role() != "admin":
+        return None, None, (jsonify({"error": "guest driver collection is reserved to administrators",
+                                     "code": "admin-required"}), 403)
+    return guest, drivers, None
+
+
 @app.route("/api/reports/check", methods=["POST"])
 @requires_auth
 @_rate_limit("20 per minute")
 def api_reports_check():
     """Vérification préalable, lecture seule, aucune action : par cluster,
-    joignable, droits de liste de la personne, règles non évaluables."""
-    names, err = _reports_clusters(request.get_json(silent=True) or {})
+    joignable, droits de la personne (SelfSubjectAccessReview, 2.11.2),
+    règles non évaluables ; `guest_drivers` (administrateur) : droit
+    pods/exec par namespace de VMs."""
+    body = request.get_json(silent=True) or {}
+    names, err = _reports_clusters(body)
     if err:
         return err
+    guest, drivers, err = _reports_flags(body if isinstance(body, dict) else {})
+    if err:
+        return err
+    if guest is None:
+        guest = _rstore.settings(_state_dir())["guest_default"]
     cmd = _audit_cmd("check")
     if cmd is None:
         return jsonify({"error": f"{AUDIT_SCRIPT} not deployed"}), 503
     kcs, failed, _who = _reports_kubeconfigs(names)
     try:
         proc = subprocess.run(cmd + _audit_cluster_args(names, kcs, failed)
+                              + ([] if guest else ["--no-guest"]) + (["--guest-drivers"] if drivers else [])
                               + ["--json", f"--deadline={REPORTS_CHECK_DEADLINE_S}"], capture_output=True,
                               text=True, timeout=REPORTS_CHECK_TIMEOUT_S)
         rows = json.loads(proc.stdout).get("clusters") or []
@@ -24923,8 +25011,8 @@ def api_reports_check():
         return jsonify({"error": "the check took too long", "code": "check-timeout"}), 504
     except (OSError, ValueError, AttributeError):
         return jsonify({"error": "the check failed", "code": "check-failed"}), 502
-    return jsonify({"mode": _reports_mode(), "clusters": [
-        {k: r.get(k) for k in ("cluster", "reachable", "can_list", "not_evaluable", "warnings")} for r in rows]})
+    keys = ("cluster", "reachable", "can_list", "not_evaluable", "warnings") + (("exec",) if drivers else ())
+    return jsonify({"mode": _reports_mode(), "clusters": [{k: r.get(k) for k in keys} for r in rows]})
 
 
 def _reports_busy_rule(author, conf):
@@ -24999,8 +25087,8 @@ def _report_timeout_watch(run, minutes):
 @requires_auth
 @_rate_limit("6 per minute")
 def api_reports_run():
-    """Lance un audit : {clusters: [1 à 20], guest: bool, label?: texte}.
-    Réponse 202 {action_id, report_id}."""
+    """Lance un audit : {clusters: [1 à 20], guest: bool, guest_drivers?:
+    bool (administrateur), label?: texte}. Réponse 202 {action_id, report_id}."""
     body = request.get_json(silent=True)
     if not isinstance(body, dict):
         return jsonify({"error": "a JSON object is expected"}), 400
@@ -25011,9 +25099,9 @@ def api_reports_run():
     if not isinstance(label, str) or len(label) > REPORTS_LABEL_MAX or any(ord(c) < 32 for c in label):
         return jsonify({"error": f"label expects a text of {REPORTS_LABEL_MAX} characters at most",
                         "code": "invalid-label"}), 400
-    guest = body.get("guest")
-    if guest is not None and not isinstance(guest, bool):
-        return jsonify({"error": "guest expects true or false", "code": "invalid-guest"}), 400
+    guest, drivers, err = _reports_flags(body)
+    if err:
+        return err
     cmd = _audit_cmd("run")
     if cmd is None:
         return jsonify({"error": f"{AUDIT_SCRIPT} not deployed"}), 503
@@ -25026,7 +25114,8 @@ def api_reports_run():
     kcs, failed, who = _reports_kubeconfigs(names)
     rid = _rstore.new_id()
     cmd = (cmd + _audit_cluster_args(names, kcs, failed)
-           + ([] if guest else ["--no-guest"]) + ([f"--label={label}"] if label else [])
+           + ([] if guest else ["--no-guest"]) + (["--guest-drivers"] if drivers else [])
+           + ([f"--label={label}"] if label else [])
            + ["--author", author, "--role", role, "--mode", mode, "--report-id", rid]
            + [f"--identity={n}={w}" for n, w in who.items() if w])
     match, why = _reports_busy_rule(author, conf)
@@ -25036,7 +25125,8 @@ def api_reports_run():
         run.required_role = "viewer"
         run.kill_grace = 20
         run.cancel_waits = True                 # l'outil sort, la console range le statut
-        run.result = {"report_id": rid, "author": author, "clusters": names, "mode": mode}
+        run.result = {"report_id": rid, "author": author, "clusters": names, "mode": mode,
+                      "guest_drivers": drivers}
         run.secret_skip = tuple(_action_secret_refs(names))     # l'outil a ses kubeconfigs en arguments
     run, err = _cli_action(scope, f"{REPORT_RUN_PREFIX}{rid}", cmd, "harvester-audit", capture=True,
                            busy_clusters=("\0reports",), busy_match=match, id_arg=True, setup=setup,
@@ -27028,6 +27118,10 @@ ACCOUNTS_PATH = Path(os.environ.get("HARVESTER_OPS_ACCOUNTS", str(NOTES_DB.paren
 # déclarés dans ce même répertoire d'état (common.sh, kube.py)
 # (absolu : un chemin relatif le serait au répertoire courant de chacun)
 os.environ["HARVESTER_OPS_STATE_DIR"] = str(_state_dir())
+# 2.11.2 (point 370) : les scripts lisent aussi `settings.log_dir` de la
+# configuration quand l'environnement ne dit rien ; ceux que lance la console
+# suivent SON répertoire de journaux (verrou de cluster et Activité partagés)
+os.environ["HARVESTER_OPS_LOG_DIR"] = str(LOG_DIR)
 
 
 def _notes_init_db():

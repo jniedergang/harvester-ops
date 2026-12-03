@@ -41,6 +41,30 @@ Supprimer le pod fautif (ou son workload parent) avant de continuer.
 
 L'OS du node est déjà éteint ou injoignable. Le script log un warning mais continue — vérification manuelle recommandée.
 
+### `sudo harvester-status` est introuvable
+
+Le `secure_path` de sudo ne contient pas `/usr/local/bin` sur openSUSE et
+SLES. Donnez le chemin complet : `sudo /usr/local/bin/harvester-status
+--cluster <nom>`.
+
+### « kubectl not found in PATH » (code 2, 2.11.2)
+
+Les outils de l'hôte ont besoin de `kubectl` sur l'hôte, et `install.sh` n'y
+en pose pas de lui-même. Installez-le, ou copiez celui de l'image de la
+console : `sudo ./install.sh --install-kubectl` depuis l'archive
+décompressée. Avant la 2.11.2, `harvester-status` disait « Longhorn non
+installé » et sortait en 0 dans ce cas, et l'arrêt disait l'API
+injoignable.
+
+### « Longhorn non lu / not read: ... » (2.11.2)
+
+L'outil n'a pas pu savoir si Longhorn est installé : l'API n'a pas répondu
+ou a refusé la lecture. Le message donne la première ligne de l'erreur. Un
+démarrage ou `--restore-only` garde alors le marqueur Longhorn (code 1 pour
+`--restore-only`) : la console termine le rétablissement plus tard.
+« Longhorn non installé » n'est dit que lorsque le serveur répond que la
+ressource Longhorn n'existe pas.
+
 ### `sudo harvester-...` sort en 77 ou ne lit pas un fichier (2.11.1)
 
 Lancés par root, les outils se relancent en `harvester-ops` avant de lire
@@ -414,6 +438,25 @@ toutes les 15 minutes. Quand CAPHV v1.10.0 ou plus est installé (il lit
 `rke2-traefik`), la même garde retire le remplaçant
 (`capi-shim-auto-remove:<cluster>`), seulement s'il porte encore l'étiquette
 de la console, aucun autre gestionnaire, et l'uid tout juste lu.
+
+Depuis la 2.11.2, la garde juge le contrôleur CAPHV **en marche** avant
+l'objet fournisseur, qu'un banc d'essai peut laisser sur une autre version.
+Le contrôleur est le déploiement du namespace du fournisseur qui porte
+l'étiquette `cluster.x-k8s.io/provider=infrastructure-harvester` (conteneur
+`manager`). Tant que son image ne peut pas être lue, la garde ne fait rien
+et le plan dit pourquoi : `caphv-rolling-out` (déroulement en cours),
+`caphv-several-images`, `caphv-deployment-not-found`,
+`caphv-deployment-unreadable`. L'objet fournisseur n'est pas lu à sa place.
+Elle ne recrée le remplaçant que si l'image en marche est la v0.10.1 publiée
+(dépôt `cluster-api-provider-harvester`, un miroir de registre convient,
+jamais un registre local : `localhost`, `localhost:<port>`, `127.*` ou
+`[::1]` en premier composant). Elle retire son propre remplaçant quand la
+version en marche est plus récente que v0.10.1 : l'étiquette de l'image si
+c'est une version (`v1.10.0-test.3` compte), sinon l'objet fournisseur
+(étiquette `latest`, empreinte seule). Tout le reste (un build
+`localhost/caphv:<tag>` sous un objet fournisseur en v0.10.1) ne fait rien
+(`caphv-version-unknown`). La **Réparation** à la main suit la même règle et
+refuse (`caphv-version`).
 
 Interrupteur d'arrêt, sans redémarrage : `capi: {auto_repair_shim: false}`
 dans `config.yaml`. Seul un vrai `false` l'éteint ; toute autre valeur est
@@ -1103,10 +1146,22 @@ faire lancer l'audit par un administrateur. Vu sur harv1 avec une identité
 déléguée limitée à `default` : 5 `read_failed`, 0 VM, 17 règles sans rien
 d'évalué ; le rapport l'a dit et a été rangé **Non lu**.
 
+### Nouvelles règles non évaluables après une mise à jour (`read_failed` sur certaines sortes)
+
+Le compte d'audit a été posé pour une version plus ancienne de
+harvester-reports. Son rôle ne couvre pas les sortes lues depuis (migrations
+d'instances, demandes de volume, classes de stockage, sauvegardes,
+configurations VLAN, réseaux de cluster, Longhorn, pods du lanceur) :
+chacune est un `Forbidden` et les règles qui en ont besoin ne sont pas
+évaluables. Réappliquez `examples/rbac-readonly.yaml` de la version
+embarquée par la console (0.7.0 en 2.11.2) à chaque mise à jour de
+harvester-reports, et `examples/rbac-guest-drivers.yaml` si les pilotes
+invités sont relevés.
+
 ### Un audit prend des minutes sur un cluster
 
 Un cluster dont le serveur d'API accepte la connexion mais ne répond jamais
-coûte six fois `kubectl_timeout_s` (une par sorte lue : 6 minutes avec le
+coûte quinze fois `kubectl_timeout_s` (une par sorte lue : 15 minutes avec le
 défaut de 60 s) avant d'être dit `read_timeout`. Baisser
 `kubectl_timeout_s` dans `<état>/reports-settings.json` (10 s au moins, relu
 à chaque lancement), ou laisser ce cluster de côté. `run_timeout_min` (30)

@@ -132,13 +132,27 @@ longhorn:
 > terminal; without a question to ask (`--yes`, no `--interactive`) the
 > script reads `/dev/null`. Ctrl-C reaches the tool; Ctrl-Z is ignored.
 > Set `Defaults use_pty` in the sudoers (see the installation guide).
+> Give the full path with `sudo` (`sudo /usr/local/bin/harvester-shutdown
+> ...`): sudo's `secure_path` may leave out `/usr/local/bin`.
+>
+> State and logs (2.11.2): the shell tools take `HARVESTER_OPS_STATE_DIR` and
+> `HARVESTER_OPS_LOG_DIR` from the environment first, then `settings.state_dir`
+> and `settings.log_dir` of the configuration given by `--config` (a relative
+> path is relative to the file), then `/var/lib/harvester-ops` and
+> `/var/log/harvester-ops`. The Longhorn marker, the cluster lock and the
+> logs land where the console looks for them, also outside the package. The
+> Python tools have no `--config` option: they read `settings.state_dir` in
+> the file named by `HARVESTER_OPS_CONFIG` (default
+> `/etc/harvester-ops/config.yaml`). `sudo harvester-secrets` run as root
+> never reads the configuration file: it takes `HARVESTER_OPS_STATE_DIR` or
+> `/var/lib/harvester-ops`.
 
 ### Recommended: interactive mode
 
 For the first execution against a cluster, **always use `--interactive`**. The script pauses between every step so the operator can verify state and abort if anything is unexpected.
 
 ```bash
-harvester-shutdown --cluster prod --interactive
+sudo /usr/local/bin/harvester-shutdown --cluster prod --interactive
 ```
 
 ### Dry-run
@@ -146,7 +160,7 @@ harvester-shutdown --cluster prod --interactive
 Show what would be done without touching the cluster:
 
 ```bash
-harvester-shutdown --cluster prod --dry-run --yes
+sudo /usr/local/bin/harvester-shutdown --cluster prod --dry-run --yes
 ```
 
 ### Batch mode (e.g. UPS trigger)
@@ -154,7 +168,7 @@ harvester-shutdown --cluster prod --dry-run --yes
 For automated unattended shutdowns (UPS battery low, scheduled maintenance):
 
 ```bash
-harvester-shutdown --cluster prod --yes \
+sudo /usr/local/bin/harvester-shutdown --cluster prod --yes \
                    --skip-etcd-snapshot \
                    --vm-timeout 180
 ```
