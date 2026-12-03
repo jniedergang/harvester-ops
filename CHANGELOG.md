@@ -102,6 +102,96 @@ This file summarises each minor release; per-patch detail lives in `git log`.
   than v0.10.1, prereleases included (a `v1.10.0-rc1` stand-in was kept
   before). The manual repair follows the same rule (`caphv-version`).
 
+### Tests
+- `tests/api/test_reports_rights_2112.py`: the kind-to-rules table case by
+  case (every kind of 0.7.0, guest OS information, exec, guest information
+  off, drivers not asked); SelfSubjectAccessReview bodies (core and group
+  kinds, launcher pods, guestosinfo subresource, exec `create` and `get` in
+  a namespace), with a simulated `kubectl` that answers "no" to any `auth
+  can-i`; exec rights per namespace (granted, partial, one verb missing,
+  refused, no VM namespace, unreadable, failed review); the run with guest
+  drivers (granted, partial, refused everywhere: `exec_forbidden` and no
+  collection) and `drivers.csv`; the pin (0.7.0, never 0.5.0); with the
+  real 0.7.0 wheel: 53 rules all covered, kinds and optional kinds equal to
+  the library's, error codes, `collect_guest_drivers`, `drivers.csv`
+  header, the `drivers` step relayed.
+- `tests/api/test_reports_drivers_routes_2112.py`: guest drivers refused
+  below administrator at launch and at check (403 `admin-required`),
+  invalid flags, flags passed to the tool, the action and the report meta,
+  `drivers.csv` download, a report without it (404).
+- `tests/e2e/test_reports_noscript_2112.py` (Chromium and Firefox): the
+  0.7.0 report served with the console's CSP in the exact sandboxed frame:
+  no script ran, every section and its heading visible, table of contents
+  complete, the four clusters and the error readable; control: with
+  scripts allowed the tabs hide sections.
+- `tests/e2e/test_reports_drivers_2112.py`: the option for an
+  administrator (unchecked, tooltip, exec badge, posted flag), hidden for a
+  reader, **Drivers (CSV)** shown only when stored.
+- `tests/api/test_activity_logs_2112.py`: 111 + 87 and 300 + 300 agent
+  logs, host logs listed first; order, limit, links and directories.
+- `tests/api/test_host_tools_2112.py`: the three scripts without `kubectl`
+  (exit 2, message, never "not installed"); the Longhorn probe (present,
+  NotFound, error); `--restore-only` keeping the marker on a read error;
+  status text and the shutdown step; `install.sh` offering the kubectl of
+  the image (already there, no image, no terminal, forced, destination
+  taken, broken copy); state and log directories from the configuration in
+  bash and Python (absolute, relative, environment first, one variable
+  only, wrong type, no file, console default, file changed), and a
+  `--restore-only` that uses them end to end.
+- `tests/api/test_capi_shim_guard_2112.py`: the verdict table (published
+  v0.10.1, registry mirror, digest, `localhost/` builds, another
+  repository, `v0.10.637` on the provider or the image, `v1.10.0-test.3`,
+  `v1.10.0`, `-rc1`, older or unlisted v0.x, digest only, no image); the
+  plan from the running image; the bench case played end to end (nothing
+  created); removal with the uid; rollout and several images; the manual
+  repair. 2.11.0 tests updated: the default running image follows the
+  provider version, and a `v1.10.0-rc1` running now removes our stand-in.
+- `tests/api/test_vm_clock_tz_2112.py` and
+  `tests/e2e/test_vm_clock_tz_2112.py`: versions affected or not, unknown
+  cluster, role, five languages; the banner with its tooltip on every
+  section, absent without a time zone or on 1.10.0.
+- Mutations, each caught: SSAR without subresource, exec checked
+  cluster-wide, `collect_guest_drivers` not passed, `DRIVER-NOT-WHQL`
+  counted evaluable, `VlanConfig` dropped from the table, admin check
+  removed (route), Activity sorted by name, `require_kubectl` removed, a
+  read error taken as absent, configuration before environment, `install.sh`
+  question answered yes by default, provider object read first,
+  `localhost/` accepted, prereleases refused for removal, rollout check
+  removed, manual repair without the check, banner shown on any version,
+  affected versions widened, option checked by default.
+
+### Verified
+- Unit, API and browser tests above, the full API suite and the full
+  browser suite.
+- harvester-reports 0.7.0: the wheel downloaded from the v0.7.0 release
+  has the pinned sha256; `pytest tests/api/test_reports_vendor_2110.py
+  --live -k published` passes; the real-wheel contract tests pass with the
+  wheel in `web/vendor` (`make vendor-reports`); the tabbed report read in
+  the sandboxed frame without scripts in Chromium and Firefox (screenshots
+  checked by eye).
+
+### Not verified
+- Nothing in this release was played on a cluster or a client host: no
+  audit with 0.7.0 against a live cluster (the SelfSubjectAccessReview
+  answers of a real API server for guestosinfo and exec, the guest driver
+  collection, the new rules on real VMs), no ingress-expose guard pass
+  against a running CAPHV, no VM editor warning on a 1.9.x cluster, no
+  `install.sh --install-kubectl` with a loaded image, no host tool run
+  without `kubectl` on a client VM.
+
+### Errata for 2.11.1
+- The "Not verified" list of 2.11.1 was checked during its release on the
+  client VM and on harv1: the drop to `harvester-ops` with `sudo` (ids,
+  groups, session, capabilities, descriptors, `kubectl` and a planted
+  `exec` plugin run as that account, never as root), the prompt read from
+  the terminal and Ctrl-C relayed; the log, lock and Longhorn marker created
+  by `harvester-ops` and read by the console; `install.sh` closing cron, at
+  and lingering (deny files checked; cron and at were not installed there);
+  a real cold boot of harv1, where the startup put the replica rebuild back
+  by itself after 950 s of the 1200 s window; and a live audit with
+  harvester-reports 0.3.0 (harv1, 17 VMs). Python 3.6 was checked in a
+  container only.
+
 ## [2.11.1] - 2026-12-01 - Security fix for the shutdown and startup run as root, Longhorn replica rebuild restored after a slow cold boot, harvester-reports 0.3.0
 
 ### Security
