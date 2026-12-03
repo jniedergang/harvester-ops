@@ -101,3 +101,23 @@ def test_only_regular_log_files(logs, tmp_path):
 def test_missing_directory(logs, monkeypatch, tmp_path):
     monkeypatch.setattr(wapp, "LOG_DIR", tmp_path / "absent")
     assert wapp._recent_log_files() == []
+
+
+# ---------------------------------------------------------------------------
+# Revue 2.11.2 M-9 : journaux cachés écartés avant la limite
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("role,sees_agent", [("viewer", False), ("operator", False), ("admin", True)])
+def test_hidden_logs_do_not_take_the_places(logs, monkeypatch, role, sees_agent):
+    """250 journaux de l'agent des secrets, plus récents que le journal d'un
+    arrêt : un lecteur, qui ne les voit pas, voit quand même l'arrêt."""
+    monkeypatch.setattr(wapp, "current_role", lambda: role)
+    for i in range(250):
+        touch(logs, f"secrets-agent-{i:04d}.log", 10 + i)
+    touch(logs, "20261202-013206-harv1-shutdown.log", 5000)
+    r = wapp.app.test_client().get("/api/activity?fresh=1")
+    assert r.status_code == 200
+    names = [f["filename"] for f in r.get_json()["log_files"]]
+    assert any(n.startswith("secrets-agent-") for n in names) is sees_agent, role
+    if not sees_agent:
+        assert names == ["20261202-013206-harv1-shutdown.log"], role
+    assert len(wapp._recent_log_files(role=role)) == (200 if sees_agent else 1)

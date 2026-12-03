@@ -1253,10 +1253,11 @@ ROLE_RANK = {"viewer": 0, "operator": 1, "admin": 2}
 SECRETS_ACTION_PREFIX = "secrets:"
 
 
-def _action_hidden(label, result=None):
-    """Action cachée à la personne : liste, détail, flux, Activité."""
+def _action_hidden(label, result=None, role=None):
+    """Action cachée à la personne : liste, détail, flux, Activité. `role` :
+    celui de la personne, lu une fois par l'appelant (sinon current_role())."""
     label = str(label or "")
-    if ROLE_RANK.get(current_role(), 0) >= ROLE_RANK["admin"]:
+    if ROLE_RANK.get(current_role() if role is None else role, 0) >= ROLE_RANK["admin"]:
         return False
     # relecture des corrections finales m10 : les journaux de l'agent des
     # secrets (`secrets-agent-<date>.log`, dont l'action vaut le nom) aussi
@@ -14701,9 +14702,11 @@ def api_activity():
     f_q = (request.args.get("q") or "").strip()
     filtering = any((f_cluster, f_status, f_action, f_q))
     nested = not filtering
+    role = current_role()
 
     def keep(e):
-        return not _action_hidden(e.get("action"), e.get("result")) and _activity_matches(e, f_cluster, f_status, f_action, f_q)
+        return (not _action_hidden(e.get("action"), e.get("result"), role=role)
+                and _activity_matches(e, f_cluster, f_status, f_action, f_q))
 
     with ACTIONS_LOCK:
         runs = list(ACTIONS.values())
@@ -14755,7 +14758,7 @@ def api_activity():
     # Filesystem log files (CLI runs + previous Flask sessions)
     all_logs = []
     if LOG_DIR.exists() and not f_parent:
-        for p, st in _recent_log_files():
+        for p, st in _recent_log_files(role=role):
             try:
                 all_logs.append(_log_file_entry(p, st))
             except OSError:
@@ -14800,9 +14803,12 @@ def api_activity():
 ACTIVITY_LOG_FILES_MAX = 200
 
 
-def _recent_log_files(limit=ACTIVITY_LOG_FILES_MAX):
+def _recent_log_files(limit=ACTIVITY_LOG_FILES_MAX, role=None):
     """[(chemin, stat)] des journaux `*.log` de LOG_DIR, les plus récents
-    d'abord (date de modification, puis nom), au plus `limit`. 2.11.2
+    d'abord (date de modification, puis nom), au plus `limit`. `role`
+    (revue 2.11.2 M-9) : les journaux cachés à ce rôle (agent des secrets
+    sous admin) sont écartés AVANT la limite, sinon ils prendraient les
+    places des journaux qu'il voit. Sans `role` : tous (facettes). 2.11.2
     (point 363) : le tri par NOM mettait devant les `update-*` et
     `secrets-agent-*`, et les journaux datés (`<horodatage>-<cluster>-
     <action>.log`, outils lancés sur l'hôte) n'avaient plus de place sous
@@ -14813,6 +14819,10 @@ def _recent_log_files(limit=ACTIVITY_LOG_FILES_MAX):
             for e in it:
                 if not e.name.endswith(".log"):
                     continue
+                if role is not None:
+                    m = _LOG_NAME_RE.match(e.name)
+                    if _action_hidden(m.group("action") if m else e.name[:-len(".log")], role=role):
+                        continue
                 try:
                     if not e.is_file(follow_symlinks=False):
                         continue
