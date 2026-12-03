@@ -53,6 +53,32 @@ This file summarises each minor release; per-patch detail lives in `git log`.
   the limit of 200, and the log of a shutdown run on the host was not
   listed. The limit is unchanged; a symbolic link or a directory named
   `*.log` is no longer listed.
+- **Host tools without kubectl say so.** On a client host without
+  `kubectl`, `sudo harvester-status.sh` exited 0 saying "Longhorn not
+  installed", and the shutdown said the API was unreachable.
+  `harvester-status.sh`, `harvester-shutdown.sh` and `harvester-startup.sh`
+  now stop with exit code 2 and explain how to install the `kubectl` of
+  the console image. `install.sh` offers that copy into `/usr/local/bin`
+  when `kubectl` is missing (question, no by default; at install and
+  upgrade), and `sudo ./install.sh --install-kubectl` does it on request.
+- **"Longhorn not installed" only on a NotFound answer.** A failed read
+  (API unreachable, read refused) is now reported as "Longhorn not read"
+  with its first error line. The startup and `--restore-only` no longer
+  clear the Longhorn marker on such a failure (they did, as if Longhorn
+  were absent): the marker stays, `--restore-only` exits 1 and the console
+  completes the restore later.
+- **The host tools follow the configured directories.**
+  `harvester-shutdown.sh`, `harvester-startup.sh`, `harvester-status.sh`
+  and the Python tools take `HARVESTER_OPS_STATE_DIR` and
+  `HARVESTER_OPS_LOG_DIR` first, then `settings.state_dir` (new, optional)
+  and `settings.log_dir` of the configuration given by `--config`, then the
+  defaults. Run outside the package, the Longhorn marker, the cluster lock
+  and the logs went to the default directories (or `/tmp/harvester-ops`),
+  away from the console's. The console passes its own log directory to the
+  tools it runs.
+- Docs: run the host tools as `sudo /usr/local/bin/harvester-...`; sudo's
+  `secure_path` may leave out `/usr/local/bin` (openSUSE, SLES), and the
+  installer's closing hints say so.
 
 ## [2.11.1] - 2026-12-01 - Security fix for the shutdown and startup run as root, Longhorn replica rebuild restored after a slow cold boot, harvester-reports 0.3.0
 

@@ -25,6 +25,11 @@ fi
 # -----------------------------------------------------------------------------
 # Globals (overridable from caller)
 # -----------------------------------------------------------------------------
+# 2.11.2 (point 370) : l'environnement prime, puis `settings.log_dir` et
+# `settings.state_dir` du fichier de configuration (--config), puis ces
+# défauts (hops_dirs_from_config, appelé par parse_common_args).
+_HOPS_ENV_LOG_DIR="${HARVESTER_OPS_LOG_DIR:-}"
+_HOPS_ENV_STATE_DIR="${HARVESTER_OPS_STATE_DIR:-}"
 : "${HARVESTER_OPS_LOG_DIR:=/var/log/harvester-ops}"
 : "${HARVESTER_OPS_CONFIG:=/etc/harvester-ops/config.yaml}"
 : "${DRY_RUN:=0}"
@@ -354,6 +359,20 @@ require_yq() {
     fi
 }
 
+# 2.11.2 (point 364) : sans kubectl, les outils de l'hôte ne lisaient rien et
+# le disaient mal (status : « Longhorn non installé », code 0 ; shutdown :
+# « API injoignable »). install.sh ne pose pas de kubectl sur l'hôte ; l'image
+# de la console en porte un, vérifié par sa somme à la construction.
+require_kubectl() {
+    if ! command -v kubectl >/dev/null 2>&1; then
+        log_error "kubectl introuvable dans PATH / kubectl not found in PATH (${PATH})."
+        log_error "The host tools need it. Install kubectl, or copy the one of the console image:"
+        log_error "  sudo ./install.sh --install-kubectl   (from the extracted harvester-ops archive)"
+        log_error "  or: podman run --rm --network none --entrypoint cat localhost/harvester-ops:latest /usr/local/bin/kubectl > kubectl && sudo install -m 0755 kubectl /usr/local/bin/kubectl"
+        exit 2
+    fi
+}
+
 # -----------------------------------------------------------------------------
 # Identité présentée au cluster (v1.32.0)
 #
@@ -486,6 +505,7 @@ load_cluster() {
     local name="$1"
     [[ -z "$name" ]] && { log_error "Nom de cluster requis / cluster name required"; return 1; }
     require_yq
+    require_kubectl
 
     if ! _locate_cluster "$name"; then
         if [[ ! -f "$HARVESTER_OPS_CONFIG" ]]; then
@@ -713,6 +733,36 @@ parse_common_args() {
             *) POSITIONAL+=("$1"); shift ;;
         esac
     done
+    hops_dirs_from_config
+}
+
+# 2.11.2 (point 370) : hors du paquet (console de développement, autre
+# répertoire), le marqueur Longhorn, le verrou et les journaux allaient dans
+# les répertoires par défaut (ou /tmp/harvester-ops), loin de ceux de la
+# console. Ordre : HARVESTER_OPS_STATE_DIR / HARVESTER_OPS_LOG_DIR de
+# l'environnement, puis `settings.state_dir` / `settings.log_dir` du fichier
+# de configuration (chemin relatif : au répertoire du fichier), puis les
+# défauts. Exportés pour les outils Python lancés par le script.
+hops_dirs_from_config() {
+    local cfg="$HARVESTER_OPS_CONFIG" base v
+    if [[ -f "$cfg" ]] && command -v yq >/dev/null 2>&1; then
+        base="$(cd "$(dirname -- "$cfg")" && pwd)"
+        if [[ -z "$_HOPS_ENV_STATE_DIR" ]]; then
+            v=$(yq -r '.settings.state_dir // ""' "$cfg" 2>/dev/null) || v=""
+            if [[ -n "$v" && "$v" != null && "$v" != *$'\n'* ]]; then
+                [[ "$v" == /* ]] || v="$base/$v"
+                HARVESTER_OPS_STATE_DIR="$v"
+            fi
+        fi
+        if [[ -z "$_HOPS_ENV_LOG_DIR" ]]; then
+            v=$(yq -r '.settings.log_dir // ""' "$cfg" 2>/dev/null) || v=""
+            if [[ -n "$v" && "$v" != null && "$v" != *$'\n'* ]]; then
+                [[ "$v" == /* ]] || v="$base/$v"
+                HARVESTER_OPS_LOG_DIR="$v"
+            fi
+        fi
+    fi
+    export HARVESTER_OPS_STATE_DIR HARVESTER_OPS_LOG_DIR
 }
 
 # -----------------------------------------------------------------------------
@@ -914,8 +964,11 @@ preflight() {
         confirm "Continuer malgré tout ? / Continue anyway?" || return 1
     fi
 
-    if ! kc_quiet get crd volumes.longhorn.io >/dev/null 2>&1; then
+    lh_crd_probe volumes.longhorn.io
+    if [[ "$LH_CRD_STATE" == absent ]]; then
         log_warn "Longhorn non détecté / not detected — étapes Longhorn ignorées"
+    elif [[ "$LH_CRD_STATE" == unknown ]]; then
+        log_warn "Longhorn non lu / not read ($LH_CRD_ERR)"
     fi
 
     emit_event "preflight" "done" "Cluster accessible"
@@ -940,6 +993,26 @@ LH_SETTING="concurrent-replica-rebuild-per-node-limit"
 : "${_HOPS_STARTED_AT:=$(date +%s)}"
 LH_RESTORE_TIMEOUT_DEFAULT=1200
 : "${LH_RESTORE_INTERVAL:=15}"
+
+# 2.11.2 (point 364) : présence de Longhorn en trois états, sans sous-shell :
+#   lh_crd_probe <crd>   -> LH_CRD_STATE = present | absent | unknown,
+#                           LH_CRD_ERR = première ligne de l'erreur (unknown)
+# « absent » seulement sur une réponse NotFound du serveur ; une autre erreur
+# (API injoignable, droit refusé) n'est jamais dite « Longhorn non installé ».
+LH_CRD_STATE="" LH_CRD_ERR=""
+lh_crd_probe() {
+    local out
+    LH_CRD_ERR=""
+    if out=$(kc_quiet get crd "$1" -o name 2>&1); then
+        LH_CRD_STATE=present
+    elif [[ "$out" == *"(NotFound)"* ]]; then
+        LH_CRD_STATE=absent
+    else
+        LH_CRD_STATE=unknown
+        LH_CRD_ERR="$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | head -n 1 | cut -c1-200)"
+        [[ -n "$LH_CRD_ERR" ]] || LH_CRD_ERR="kubectl failed"
+    fi
+}
 
 lh_marker() {
     python3 "$_HOPS_LIB_DIR/longhorn_maint.py" "$@" \

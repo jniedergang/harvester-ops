@@ -34,12 +34,52 @@ SSH_DIR = "ssh"
 NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,60}$")
 
 
+DEFAULT_LOG_DIR = "/var/log/harvester-ops"
+DEFAULT_CONFIG = "/etc/harvester-ops/config.yaml"
+_SETTINGS_CACHE = {}
+
+
+def config_setting(key):
+    """`settings.<key>` du fichier de configuration (`HARVESTER_OPS_CONFIG`),
+    chemin rendu absolu (relatif : au répertoire du fichier), ou None.
+    2.11.2 (point 370) : un outil lancé hors du paquet range son état et ses
+    journaux là où la configuration le dit, comme les scripts bash
+    (common.sh, hops_dirs_from_config). Lu avec yq ou PyYAML (kube.py),
+    gardé en cache tant que le fichier ne change pas."""
+    cfg = os.environ.get("HARVESTER_OPS_CONFIG") or DEFAULT_CONFIG
+    try:
+        st = os.stat(cfg)
+    except OSError:
+        return None
+    sig = (cfg, st.st_mtime_ns, st.st_size, st.st_ino)
+    if sig not in _SETTINGS_CACHE:
+        import kube
+        doc = kube._read_yaml(cfg)
+        sets = (doc or {}).get("settings") if isinstance(doc, dict) else None
+        _SETTINGS_CACHE.clear()
+        _SETTINGS_CACHE[sig] = sets if isinstance(sets, dict) else {}
+    v = _SETTINGS_CACHE[sig].get(key)
+    if not isinstance(v, str) or not v.strip() or "\n" in v or "\0" in v:
+        return None
+    return os.path.join(os.path.dirname(os.path.abspath(cfg)), v.strip())
+
+
 def state_dir(default=None):
     """Répertoire d'état de la console, toujours absolu : un chemin relatif
     donné par l'environnement le serait au répertoire courant du processus,
-    qui diffère entre la console et les scripts qu'elle lance."""
+    qui diffère entre la console et les scripts qu'elle lance. Ordre :
+    HARVESTER_OPS_STATE_DIR, `default` (la console), `settings.state_dir`
+    de la configuration (2.11.2), /var/lib/harvester-ops."""
     return Path(os.path.abspath(str(os.environ.get("HARVESTER_OPS_STATE_DIR")
-                                    or default or DEFAULT_STATE_DIR)))
+                                    or default or config_setting("state_dir") or DEFAULT_STATE_DIR)))
+
+
+def log_dir():
+    """Répertoire des journaux et des verrous de cluster (2.11.2) :
+    HARVESTER_OPS_LOG_DIR, puis `settings.log_dir` de la configuration,
+    puis /var/log/harvester-ops."""
+    return Path(os.path.abspath(str(os.environ.get("HARVESTER_OPS_LOG_DIR")
+                                    or config_setting("log_dir") or DEFAULT_LOG_DIR)))
 
 
 def decl_path(state, name):

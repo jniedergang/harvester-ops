@@ -41,6 +41,28 @@ Delete the offending pod (or its parent workload) before continuing.
 
 The node OS is already down or unreachable. The script logs a warning but continues — manual verification recommended.
 
+### `sudo harvester-status` is not found
+
+sudo's `secure_path` leaves out `/usr/local/bin` on openSUSE and SLES. Give
+the full path: `sudo /usr/local/bin/harvester-status --cluster <name>`.
+
+### "kubectl not found in PATH" (exit code 2, 2.11.2)
+
+The host tools need `kubectl` on the host, and `install.sh` does not put
+one there by itself. Install it, or copy the one of the console image:
+`sudo ./install.sh --install-kubectl` from the extracted archive. Before
+2.11.2, `harvester-status` said "Longhorn not installed" and exited 0 in
+this case, and the shutdown said the API was unreachable.
+
+### "Longhorn not read: ..." (2.11.2)
+
+The tool could not tell whether Longhorn is installed: the API did not
+answer or refused the read. The message gives the first line of the error.
+A startup or `--restore-only` then keeps the Longhorn marker (exit code 1
+for `--restore-only`): the console completes the restore later. "Longhorn
+not installed" is only said when the server answers that the Longhorn
+resource does not exist.
+
 ### `sudo harvester-...` exits with 77 or cannot read a file (2.11.1)
 
 Run as root, the tools re-run as `harvester-ops` before reading any

@@ -413,9 +413,16 @@ step_longhorn_maintenance() {
     emit_event "longhorn-maint" "running" "Longhorn maintenance mode"
     log_step "[3/8] Longhorn — mode maintenance"
 
-    if ! kc_quiet get crd settings.longhorn.io >/dev/null 2>&1; then
+    lh_crd_probe settings.longhorn.io
+    if [[ "$LH_CRD_STATE" == absent ]]; then
         emit_event "longhorn-maint" "skipped" "Longhorn not installed"
         log_info "Longhorn non installé, étape ignorée"
+        return 0
+    fi
+    if [[ "$LH_CRD_STATE" == unknown ]]; then
+        # 2.11.2 : une erreur de lecture n'est pas « non installé »
+        emit_event "longhorn-maint" "skipped" "Longhorn not read: $LH_CRD_ERR"
+        log_warn "Longhorn non lu / not read ($LH_CRD_ERR), étape ignorée"
         return 0
     fi
 

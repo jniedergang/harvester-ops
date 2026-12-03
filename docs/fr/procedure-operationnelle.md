@@ -139,13 +139,24 @@ longhorn:
 > un terminal ; sans question à poser (`--yes`, pas de `--interactive`), le
 > script lit `/dev/null`. Ctrl-C atteint l'outil ; Ctrl-Z est ignoré. Poser
 > `Defaults use_pty` dans le sudoers (voir le guide d'installation).
+> Donnez le chemin complet avec `sudo` (`sudo
+> /usr/local/bin/harvester-shutdown ...`) : le `secure_path` de sudo peut
+> ne pas contenir `/usr/local/bin`.
+>
+> État et journaux (2.11.2) : les outils prennent d'abord
+> `HARVESTER_OPS_STATE_DIR` et `HARVESTER_OPS_LOG_DIR` de l'environnement,
+> puis `settings.state_dir` et `settings.log_dir` de la configuration donnée
+> par `--config` (un chemin relatif l'est au fichier), puis
+> `/var/lib/harvester-ops` et `/var/log/harvester-ops`. Le marqueur
+> Longhorn, le verrou de cluster et les journaux vont là où la console les
+> cherche, hors du paquet aussi.
 
 ### Recommandé : mode interactif
 
 Pour une première exécution sur un cluster, **toujours** utiliser `--interactive`. Le script fait une pause entre chaque étape pour permettre à l'opérateur de vérifier et d'interrompre si nécessaire.
 
 ```bash
-harvester-shutdown --cluster prod --interactive
+sudo /usr/local/bin/harvester-shutdown --cluster prod --interactive
 ```
 
 ### Dry-run
@@ -153,7 +164,7 @@ harvester-shutdown --cluster prod --interactive
 Affiche ce qui serait fait sans toucher au cluster :
 
 ```bash
-harvester-shutdown --cluster prod --dry-run --yes
+sudo /usr/local/bin/harvester-shutdown --cluster prod --dry-run --yes
 ```
 
 ### Mode batch (ex. UPS)
@@ -161,7 +172,7 @@ harvester-shutdown --cluster prod --dry-run --yes
 Pour une extinction non-interactive (batterie UPS faible, maintenance planifiée) :
 
 ```bash
-harvester-shutdown --cluster prod --yes \
+sudo /usr/local/bin/harvester-shutdown --cluster prod --yes \
                    --skip-etcd-snapshot \
                    --vm-timeout 180
 ```

@@ -27086,6 +27086,10 @@ ACCOUNTS_PATH = Path(os.environ.get("HARVESTER_OPS_ACCOUNTS", str(NOTES_DB.paren
 # déclarés dans ce même répertoire d'état (common.sh, kube.py)
 # (absolu : un chemin relatif le serait au répertoire courant de chacun)
 os.environ["HARVESTER_OPS_STATE_DIR"] = str(_state_dir())
+# 2.11.2 (point 370) : les scripts lisent aussi `settings.log_dir` de la
+# configuration quand l'environnement ne dit rien ; ceux que lance la console
+# suivent SON répertoire de journaux (verrou de cluster et Activité partagés)
+os.environ["HARVESTER_OPS_LOG_DIR"] = str(LOG_DIR)
 
 
 def _notes_init_db():
