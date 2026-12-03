@@ -14733,9 +14733,9 @@ def api_activity():
     # Filesystem log files (CLI runs + previous Flask sessions)
     all_logs = []
     if LOG_DIR.exists() and not f_parent:
-        for p in sorted(LOG_DIR.glob("*.log"), reverse=True)[:200]:
+        for p, st in _recent_log_files():
             try:
-                all_logs.append(_log_file_entry(p, p.stat()))
+                all_logs.append(_log_file_entry(p, st))
             except OSError:
                 pass
 
@@ -14775,6 +14775,34 @@ def api_activity():
     })
 
 
+ACTIVITY_LOG_FILES_MAX = 200
+
+
+def _recent_log_files(limit=ACTIVITY_LOG_FILES_MAX):
+    """[(chemin, stat)] des journaux `*.log` de LOG_DIR, les plus récents
+    d'abord (date de modification, puis nom), au plus `limit`. 2.11.2
+    (point 363) : le tri par NOM mettait devant les `update-*` et
+    `secrets-agent-*`, et les journaux datés (`<horodatage>-<cluster>-
+    <action>.log`, outils lancés sur l'hôte) n'avaient plus de place sous
+    la limite. Un fichier disparu entre la liste et le stat est ignoré."""
+    found = []
+    try:
+        with os.scandir(LOG_DIR) as it:
+            for e in it:
+                if not e.name.endswith(".log"):
+                    continue
+                try:
+                    if not e.is_file(follow_symlinks=False):
+                        continue
+                    found.append((e.stat(follow_symlinks=False), e.name))
+                except OSError:
+                    continue
+    except OSError:
+        return []
+    found.sort(key=lambda x: (x[0].st_mtime, x[1]), reverse=True)
+    return [(LOG_DIR / name, st) for st, name in found[:limit]]
+
+
 def _activity_facets(report_scopes=True):
     """Clusters, statuts et actions présents dans l'historique.
     `report_scopes=False` : la portée des audits (`report-run:*`, leur
@@ -14796,7 +14824,7 @@ def _activity_facets(report_scopes=True):
                 clusters.add(a.cluster)
             statuses.add(a.status); actions.add(a.action)
     if LOG_DIR.exists():
-        for p in list(LOG_DIR.glob("*.log"))[:200]:
+        for p, _st in _recent_log_files():
             m = _LOG_NAME_RE.match(p.name)
             if m:
                 clusters.add(m.group("cluster")); actions.add(m.group("action"))

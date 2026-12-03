@@ -45,6 +45,15 @@ This file summarises each minor release; per-patch detail lives in `git log`.
   `drivers.csv` stored and downloadable (**Drivers (CSV)**),
   `harvester-audit run|check --guest-drivers`.
 
+### Fixed
+- **Activity lists log files by modification time**, newest first, no
+  longer by name. Sorted by name, the `update-*` and `secrets-agent-*`
+  logs came before the dated logs (`<date>-<time>-<cluster>-<action>.log`):
+  on a client host with 111 and 87 of them, only one place was left under
+  the limit of 200, and the log of a shutdown run on the host was not
+  listed. The limit is unchanged; a symbolic link or a directory named
+  `*.log` is no longer listed.
+
 ## [2.11.1] - 2026-12-01 - Security fix for the shutdown and startup run as root, Longhorn replica rebuild restored after a slow cold boot, harvester-reports 0.3.0
 
 ### Security
