@@ -207,7 +207,12 @@ the file after each harvester-reports upgrade.
 
 When the option is checked, the check asks the right in each namespace that
 has VMs (SelfSubjectAccessReview, subresource `exec`) and shows **exec
-granted**, **exec in n of m namespaces** or **exec refused**. At launch the
+granted**, **exec in n of m namespaces** or **exec refused**, with a
+distinct warning for each case: `exec_forbidden` (refused everywhere),
+`exec_partial` (granted in some namespaces only) and `exec_unknown` (the
+VM namespaces could not be listed). Only the first 50 VM namespaces are
+checked: beyond that, the state is at best **exec in n of m namespaces**,
+never **exec granted** or **exec refused**. At launch the
 same check runs again per cluster: refused everywhere, the drivers of that
 cluster are not collected and the report carries `exec_forbidden`; granted
 in part, the tool collects where it can and reports the other namespaces.

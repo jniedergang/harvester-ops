@@ -177,6 +177,7 @@ GUEST_INFO_RIGHT = ("get", "subresources.kubevirt.io", "virtualmachineinstances"
 EXEC_VERBS = ("create", "get")          # SPDY (POST) ou WebSocket (GET) : les deux, comme la bibliothèque
 SSAR_WORKERS = 6
 EXEC_NAMESPACES_MAX = 50
+EXEC_WARNINGS = {"no": "exec_forbidden", "partial": "exec_partial", "unknown": "exec_unknown"}
 
 
 def ssar_body(verb, group, resource, subresource="", namespace=""):
@@ -246,23 +247,27 @@ def exec_rights(kc, timeout=10, deadline=_NO_DEADLINE):
     """Droit pods/exec (`create` et `get`) par namespace de VMs, comme le
     pose examples/rbac-guest-drivers.yaml (un RoleBinding par namespace) :
     {"state": "yes"|"partial"|"no"|"unknown", "namespaces": n,
-    "missing": [namespaces sans le droit]}. Au-delà de
-    EXEC_NAMESPACES_MAX namespaces, les premiers seuls sont vérifiés."""
+    "missing": [namespaces sans le droit], "unchecked": nombre}. Au-delà de
+    EXEC_NAMESPACES_MAX namespaces, les premiers seuls sont vérifiés et les
+    autres comptés dans `unchecked` (revue 2.11.2 M-7) : l'état n'est alors
+    jamais `yes` (au mieux `partial`), ni `no` (le reste peut l'accorder)."""
     from concurrent.futures import ThreadPoolExecutor
     nss = vm_namespaces(kc, timeout, deadline)
     if nss is None:
-        return {"state": "unknown", "namespaces": 0, "missing": []}
+        return {"state": "unknown", "namespaces": 0, "missing": [], "unchecked": 0}
     if not nss:
-        return {"state": "yes", "namespaces": 0, "missing": []}
+        return {"state": "yes", "namespaces": 0, "missing": [], "unchecked": 0}
     checked = nss[:EXEC_NAMESPACES_MAX]
+    unchecked = len(nss) - len(checked)
 
     def one(ns):
         return all(can_i(kc, v, "", "pods", "exec", ns, timeout=timeout, deadline=deadline) for v in EXEC_VERBS)
     with ThreadPoolExecutor(max_workers=SSAR_WORKERS) as pool:
         oks = list(pool.map(one, checked))
     missing = [ns for ns, ok in zip(checked, oks) if not ok]
-    state = "no" if len(missing) == len(checked) else "partial" if missing else "yes"
-    return {"state": state, "namespaces": len(nss), "missing": missing}
+    state = ("no" if len(missing) == len(checked) and not unchecked
+             else "partial" if missing or unchecked else "yes")
+    return {"state": state, "namespaces": len(nss), "missing": missing, "unchecked": unchecked}
 
 
 def _resolve(args):
@@ -300,7 +305,7 @@ CHECK_WORKERS = 4
 def _check_one(c, deadline, guest=True, drivers=False):
     row = {"cluster": c["name"], "reachable": False, "can_list": {}, "not_evaluable": [], "warnings": []}
     if drivers:
-        row["exec"] = {"state": "unknown", "namespaces": 0, "missing": []}
+        row["exec"] = {"state": "unknown", "namespaces": 0, "missing": [], "unchecked": 0}
     if c["failed"]:
         row["warnings"].append(c["failed"])
     elif not reachable(c["kc"], deadline=deadline):
@@ -317,7 +322,9 @@ def _check_one(c, deadline, guest=True, drivers=False):
         elif not all(v for k, v in row["can_list"].items() if k != ar.GUEST_EXEC):
             row["warnings"].append("partial_rights")
         if drivers and row["exec"]["state"] != "yes" and "check_timeout" not in row["warnings"]:
-            row["warnings"].append("exec_forbidden")
+            # revue 2.11.2 M-7 : refusé partout, accordé en partie (ou pas
+            # tout vérifié), illisible : trois avertissements distincts
+            row["warnings"].append(EXEC_WARNINGS[row["exec"]["state"]])
     can = row["can_list"] or dict({k: False for k in ar.KINDS}, **{ar.GUEST_INFO: False, ar.GUEST_EXEC: False})
     row["not_evaluable"] = ar.not_evaluable(can, guest=guest, drivers=drivers)
     return row
@@ -405,8 +412,12 @@ def _drivers_precheck(args, c, sid):
         step(sid, "running", f"drivers: {msg}")
         return False, {"code": "exec_forbidden", "message": msg, "kind": "VirtualMachineInstance"}
     if r["state"] == "partial":
-        step(sid, "running", f"drivers: pods/exec missing in {len(r['missing'])} of {r['namespaces']} VM "
-                             f"namespaces ({', '.join(r['missing'][:5])})")
+        msg = f"drivers: pods/exec missing in {len(r['missing'])} of {r['namespaces']} VM namespaces"
+        if r["missing"]:
+            msg += f" ({', '.join(r['missing'][:5])})"
+        if r.get("unchecked"):
+            msg += f"; {r['unchecked']} namespaces beyond the first {EXEC_NAMESPACES_MAX} not checked"
+        step(sid, "running", msg)
     return True, None
 
 

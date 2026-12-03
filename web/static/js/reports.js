@@ -43,6 +43,8 @@ const Reports = (() => {
     metrics_timeout: () => tr('reports.err.metrics_timeout'),
     guest_drivers_failed: () => tr('reports.err.guest_drivers_failed'),
     exec_forbidden: () => tr('reports.err.exec_forbidden'),
+    exec_partial: () => tr('reports.err.exec_partial'),
+    exec_unknown: () => tr('reports.err.exec_unknown'),
     cluster_unreachable: () => tr('reports.err.cluster_unreachable'),
     cluster_not_visible: () => tr('reports.err.cluster_not_visible'),
     kubeconfig_unavailable: () => tr('reports.err.kubeconfig_unavailable'),
@@ -77,7 +79,7 @@ const Reports = (() => {
   };
   const EXEC = {
     yes: ['ok', () => tr('reports.exec.yes')],
-    partial: ['warn', (e) => tr('reports.exec.partial', { n: (e.namespaces || 0) - (e.missing || []).length, total: e.namespaces || 0 })],
+    partial: ['warn', (e) => tr('reports.exec.partial', { n: (e.namespaces || 0) - (e.missing || []).length - (e.unchecked || 0), total: e.namespaces || 0 })],
     no: ['fail', () => tr('reports.exec.no')],
     unknown: ['dim', () => tr('reports.exec.unknown')],
   };

@@ -151,17 +151,26 @@ def test_guestosinfo_refused_and_no_guest(env, tmp_path, listener):
     assert ar.GUEST_INFO not in row["can_list"] and row["warnings"] == []
 
 
-@pytest.mark.parametrize("label,namespaces,can,state,missing", [
-    ("granted everywhere", ["a", "b"], {}, "yes", []),
-    ("partial", ["a", "b"], {"pods/exec@b": "no"}, "partial", ["b"]),
-    ("only get missing", ["a"], {"pods/exec@a:get": "no"}, "no", ["a"]),
-    ("only create missing", ["a"], {"pods/exec@a:create": "no"}, "no", ["a"]),
-    ("refused", ["a", "b"], {"pods/exec": "no"}, "no", ["a", "b"]),
-    ("no VM namespace", [], {}, "yes", []),
-    ("namespaces unreadable", None, {}, "unknown", []),
-    ("review fails", ["a"], {"pods/exec": "error"}, "no", ["a"]),
+MANY = [f"ns{i:02d}" for i in range(52)]       # deux de plus que EXEC_NAMESPACES_MAX (50)
+WARNING = {"yes": None, "no": "exec_forbidden", "partial": "exec_partial", "unknown": "exec_unknown"}
+
+
+@pytest.mark.parametrize("label,namespaces,can,state,missing,unchecked", [
+    ("granted everywhere", ["a", "b"], {}, "yes", [], 0),
+    ("partial", ["a", "b"], {"pods/exec@b": "no"}, "partial", ["b"], 0),
+    ("only get missing", ["a"], {"pods/exec@a:get": "no"}, "no", ["a"], 0),
+    ("only create missing", ["a"], {"pods/exec@a:create": "no"}, "no", ["a"], 0),
+    ("refused", ["a", "b"], {"pods/exec": "no"}, "no", ["a", "b"], 0),
+    ("no VM namespace", [], {}, "yes", [], 0),
+    ("namespaces unreadable", None, {}, "unknown", [], 0),
+    ("review fails", ["a"], {"pods/exec": "error"}, "no", ["a"], 0),
+    # revue 2.11.2 M-7 : au-delà de 50 namespaces, jamais « accordé » ni
+    # « refusé partout » sur la foi des 50 premiers
+    ("52 namespaces, the first 50 granted", MANY, {}, "partial", [], 2),
+    ("52 namespaces, the first 50 refused", MANY, {"pods/exec": "no"}, "partial", MANY[:50], 2),
+    ("50 namespaces exactly, granted", MANY[:50], {}, "yes", [], 0),
 ])
-def test_exec_rights(env, tmp_path, listener, label, namespaces, can, state, missing):
+def test_exec_rights(env, tmp_path, listener, label, namespaces, can, state, missing, unchecked):
     kc = kcfile(tmp_path, "a", listener, can_i=can)
     d = json.loads(Path(kc).read_text())
     d["vm_namespaces"] = namespaces
@@ -170,8 +179,10 @@ def test_exec_rights(env, tmp_path, listener, label, namespaces, can, state, mis
     assert rc == 0, err
     row = json.loads(out)["clusters"][0]
     assert row["exec"]["state"] == state and row["exec"]["missing"] == missing
+    assert row["exec"]["unchecked"] == unchecked
     assert row["can_list"][ar.GUEST_EXEC] is (state == "yes")
-    assert ("exec_forbidden" in row["warnings"]) is (state != "yes")
+    exec_warnings = [w for w in row["warnings"] if w.startswith("exec_")]
+    assert exec_warnings == ([WARNING[state]] if WARNING[state] else []), (label, row["warnings"])
     assert (set(ar.DRIVER_RULES) <= set(row["not_evaluable"])) is (state != "yes")
 
 

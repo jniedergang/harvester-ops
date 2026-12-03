@@ -216,7 +216,13 @@ et réappliquez le fichier à chaque mise à jour de harvester-reports.
 
 Option cochée, la vérification demande le droit dans chaque namespace qui
 porte des VMs (SelfSubjectAccessReview, sous-ressource `exec`) et montre
-**exec accordé**, **exec dans n namespaces sur m** ou **exec refusé**. Au
+**exec accordé**, **exec dans n namespaces sur m** ou **exec refusé**, avec
+un avertissement distinct pour chaque cas : `exec_forbidden` (refusé
+partout), `exec_partial` (accordé dans une partie des namespaces seulement)
+et `exec_unknown` (les namespaces de VMs n'ont pas pu être listés). Seuls
+les 50 premiers namespaces de VMs sont vérifiés : au-delà, l'état est au
+mieux **exec dans n namespaces sur m**, jamais **exec accordé** ni **exec
+refusé**. Au
 lancement, la même vérification se refait par cluster : refusé partout, les
 pilotes de ce cluster ne sont pas relevés et le rapport porte
 `exec_forbidden` ; accordé en partie, l'outil relève là où il peut et dit
