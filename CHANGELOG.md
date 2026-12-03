@@ -68,6 +68,9 @@ This file summarises each minor release; per-patch detail lives in `git log`.
   the console image. `install.sh` offers that copy into `/usr/local/bin`
   when `kubectl` is missing (question, no by default; at install and
   upgrade), and `sudo ./install.sh --install-kubectl` does it on request.
+  The copied binary must match the `KUBECTL_SHA256` of
+  `container/Containerfile` in the archive before it is put in place. A
+  failed copy prints a warning; the install or upgrade goes on.
 - **"Longhorn not installed" only on a NotFound answer.** A failed read
   (API unreachable, read refused) is now reported as "Longhorn not read"
   with its first error line. The startup and `--restore-only` no longer

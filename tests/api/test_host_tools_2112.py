@@ -149,23 +149,44 @@ case "$1 $2" in
   "image inspect") [ -n "$HAS_IMAGE" ] && exit 0 || exit 1 ;;
 esac
 if [ "$1" = run ]; then
-  if [ -n "$BAD_BINARY" ]; then printf '#!/bin/sh\nexit 1\n'; else printf '#!/bin/sh\necho "Client Version: v1.36.0"\n'; fi
   echo "$@" >> "$RUNTIME_LOG"
+  [ -n "$RUN_FAILS" ] && exit 125
+  if [ -n "$BAD_BINARY" ]; then printf '#!/bin/sh\nexit 1\n'; else printf '#!/bin/sh\necho "Client Version: v1.36.0"\n'; fi
   exit 0
 fi
 exit 1
 '''
 
 
-@pytest.mark.parametrize("label,mode,kubectl,image,exists,bad,installed,word", [
-    ("kubectl already there", "ask", True, True, False, False, False, None),
-    ("no image", "ask", False, False, False, False, False, "no console image"),
-    ("ask without terminal", "ask", False, True, False, False, False, "--install-kubectl"),
-    ("forced", "force", False, True, False, False, True, "installed"),
-    ("destination exists", "force", False, True, True, False, False, "already exists"),
-    ("copied binary broken", "force", False, True, False, True, False, "Could not copy"),
+GOOD_BINARY = b'#!/bin/sh\necho "Client Version: v1.36.0"\n'
+BAD_BINARY = b'#!/bin/sh\nexit 1\n'
+
+
+def _containerfile(release, sha):
+    (release / "container").mkdir(parents=True, exist_ok=True)
+    line = f"ARG KUBECTL_SHA256={sha}\n" if sha else ""
+    (release / "container" / "Containerfile").write_text("ARG KUBECTL_VERSION=v1.36.0\n" + line)
+
+
+# pin : somme écrite dans le Containerfile du paquet ("good", "bad" = celle du
+# binaire cassé, "other" = une autre somme, None = ligne absente)
+@pytest.mark.parametrize("label,mode,kubectl,image,exists,bad,pin,installed,word", [
+    ("kubectl already there", "ask", True, True, False, False, "good", False, None),
+    ("no image", "ask", False, False, False, False, "good", False, "no console image"),
+    ("ask without terminal", "ask", False, True, False, False, "good", False, "--install-kubectl"),
+    ("forced", "force", False, True, False, False, "good", True, "installed"),
+    ("destination exists", "force", False, True, True, False, "good", False, "already exists"),
+    ("copied binary broken", "force", False, True, False, True, "bad", False, "Could not install"),
+    ("checksum mismatch", "force", False, True, False, False, "other", False, "does not match KUBECTL_SHA256"),
+    ("no checksum in the package", "force", False, True, False, False, None, False, "No KUBECTL_SHA256"),
 ])
-def test_offer_packaged_kubectl(tmp_path, no_kubectl_path, label, mode, kubectl, image, exists, bad, installed, word):
+def test_offer_packaged_kubectl(tmp_path, no_kubectl_path, label, mode, kubectl, image, exists, bad, pin, installed,
+                                word):
+    import hashlib
+    release = tmp_path / "release"
+    _containerfile(release, {"good": hashlib.sha256(GOOD_BINARY).hexdigest(),
+                             "bad": hashlib.sha256(BAD_BINARY).hexdigest(),
+                             "other": "0" * 64, None: None}[pin])
     src = INSTALL.read_text()
     fn = re.search(r"^offer_packaged_kubectl\(\) \{.*?^\}", src, re.S | re.M).group(0)
     prompt = re.search(r"^prompt_yesno\(\) \{.*?^\}", src, re.S | re.M).group(0)
@@ -182,6 +203,7 @@ def test_offer_packaged_kubectl(tmp_path, no_kubectl_path, label, mode, kubectl,
         dest.write_text("keep")
     script = ("set -eo pipefail\nok() { echo \"OK $*\"; }\nwarn() { echo \"WARN $*\"; }\ninfo() { echo \"INFO $*\"; }\n"
               "err() { echo \"ERR $*\"; }\nPACKAGED_IMAGE=localhost/harvester-ops:latest\nCONTAINER_RUNTIME=podman\n"
+              f"SCRIPT_DIR={release}\n"
               + prompt + "\n" + fn + f"\noffer_packaged_kubectl {mode}\necho RC=$?\n")
     env = clean_env(PATH=f"{fake}:{no_kubectl_path}", HOPS_KUBECTL_DEST=str(dest), RUNTIME_LOG=str(tmp_path / "rt"),
                     **({"HAS_IMAGE": "1"} if image else {}), **({"BAD_BINARY": "1"} if bad else {}))
@@ -192,8 +214,13 @@ def test_offer_packaged_kubectl(tmp_path, no_kubectl_path, label, mode, kubectl,
         assert "RC=0" in out and dest.is_file() and os.access(dest, os.X_OK), out
         assert "--network none --entrypoint cat localhost/harvester-ops:latest /usr/local/bin/kubectl" in \
             (tmp_path / "rt").read_text()
+        assert dest.read_bytes() == GOOD_BINARY
     else:
         assert not dest.exists() or dest.read_text() == "keep", out
+        if mode == "force" and not kubectl and image and not exists:
+            assert "RC=" not in out, out      # rend 2 : set -e de l'appelant
+    if pin is None:
+        assert not (tmp_path / "rt").exists(), "no copy without a pinned checksum"
     if word:
         assert word in out, out
     assert not [p for p in dest.parent.iterdir() if p.name.startswith(".kubectl.")]
@@ -205,7 +232,61 @@ def test_install_offers_kubectl_at_install_and_upgrade():
     for fn in ("upgrade() {", "main() {"):
         body = src[src.index(fn):]
         body = body[:body.index("\n}\n")]
-        assert "install_web_ui\n" in body and "offer_packaged_kubectl ask" in body, fn
+        assert "install_web_ui\n" in body, fn
+        # sous set -eo pipefail, un échec de la copie arrêterait tout : il
+        # est dit et l'installation continue
+        assert 'offer_packaged_kubectl ask || warn "kubectl not installed (optional)"' in body, fn
+        assert re.search(r"^\s*offer_packaged_kubectl ask\s*$", body, re.M) is None, fn
+
+
+def _install_function(src, name):
+    return re.search(rf"^{name}\(\) \{{.*?^\}}", src, re.S | re.M).group(0)
+
+
+@pytest.mark.parametrize("label,env", [
+    ("copy fails", {"RUN_FAILS": "1"}),
+    ("checksum mismatch", {"PIN": "0" * 64}),
+])
+def test_upgrade_completes_when_the_kubectl_copy_fails(tmp_path, no_kubectl_path, label, env):
+    """I-1 : la fonction upgrade() réelle, sous set -eo pipefail, avec un
+    terminal qui répond oui et une copie du kubectl en échec : la mise à jour
+    va jusqu'au bout (agents, désinstalleur, message final)."""
+    src = INSTALL.read_text()
+    release = tmp_path / "release"
+    _containerfile(release, env.get("PIN", __import__("hashlib").sha256(GOOD_BINARY).hexdigest()))
+    (release / "VERSION").write_text("9.9.9\n")
+    fake = tmp_path / "fake"
+    fake.mkdir()
+    (fake / "podman").write_text(FAKE_RUNTIME)
+    (fake / "podman").chmod(0o755)
+    dest = tmp_path / "bin" / "kubectl"
+    dest.parent.mkdir()
+    script = "set -eo pipefail\n" + "\n".join(_install_function(src, n) for n in ("offer_packaged_kubectl", "upgrade"))
+    script += f"""
+PACKAGED_IMAGE=localhost/harvester-ops:latest
+SCRIPT_DIR={release}
+SYSTEMD_DIR={tmp_path}/units
+prompt_yesno() {{ return 0; }}
+ok() {{ echo "OK $*"; }}; warn() {{ echo "WARN $*"; }}; info() {{ :; }}; err() {{ echo "ERR $*"; }}
+require_root() {{ :; }}; detect_update_python() {{ echo python3; }}; detect_container_runtime() {{ echo podman; }}
+install_scripts() {{ :; }}; setup_service_account() {{ :; }}; harden_service_account() {{ :; }}
+install_bundles() {{ :; }}; install_web_ui() {{ :; }}
+install_update_agent() {{ echo STEP update-agent; }}; install_secrets_agent() {{ echo STEP secrets-agent; }}
+install_uninstaller() {{ echo STEP uninstaller; }}
+upgrade
+echo RC=$?
+"""
+    r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL,
+                       env=clean_env(PATH=f"{fake}:{no_kubectl_path}", HOPS_KUBECTL_DEST=str(dest),
+                                     RUNTIME_LOG=str(tmp_path / "rt"),
+                                     HAS_IMAGE="1", **{k: v for k, v in env.items() if k != "PIN"}))
+    out = r.stdout + r.stderr
+    assert "ERR " in out and "WARN kubectl not installed (optional)" in out, out
+    for step in ("STEP update-agent", "STEP secrets-agent", "STEP uninstaller", "OK Upgrade to 9.9.9 installed",
+                 "RC=0"):
+        assert step in out, out
+    assert not dest.exists(), out
+    assert not [p for p in dest.parent.iterdir() if p.name.startswith(".kubectl.")]
 
 
 # ---------------------------------------------------------------------------

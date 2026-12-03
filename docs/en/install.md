@@ -203,7 +203,10 @@ and `sudo harvester-status` is then not found.
 The host tools need `kubectl` and `yq` on the host. The installer does not
 put a `kubectl` there by itself (2.11.2): when it is missing and the console
 image is loaded, it offers to copy the one of the image (version and sum
-pinned at build) into `/usr/local/bin`, answer **no** by default. Later:
+pinned at build) into `/usr/local/bin`, answer **no** by default. The
+copied binary is checked against the `KUBECTL_SHA256` of
+`container/Containerfile` in the archive before it is put in place. If the
+copy fails, the install or upgrade prints a warning and goes on. Later:
 `sudo ./install.sh --install-kubectl` from the extracted archive. Without
 `kubectl`, the tools stop with exit code 2 and say so; they no longer report
 "Longhorn not installed".
