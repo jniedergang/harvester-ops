@@ -97,6 +97,24 @@ def test_crd_probe(lh, label, crd, state, err):
     assert (err in line) if err else line.endswith("|E=")
 
 
+@pytest.mark.parametrize("label,stub,state,err", [
+    ("failure with no output", "return 1", "unknown", "kubectl failed"),
+    ("failure with blank lines only", "printf '\\n  \\n'; return 1", "unknown", "kubectl failed"),
+    ("failure with a message", "echo 'error: forbidden'; return 1", "unknown", "error: forbidden"),
+    ("NotFound", "echo 'Error from server (NotFound): x'; return 1", "absent", ""),
+])
+def test_crd_probe_under_set_e(label, stub, state, err):
+    """Revue 2.11.2 M-5 : sous `set -eo pipefail`, une erreur kubectl sans
+    sortie faisait échouer le `grep -v` de la substitution et arrêtait le
+    script au milieu de la sonde."""
+    fn = re.search(r"^lh_crd_probe\(\) \{.*?^\}", COMMON.read_text(), re.S | re.M).group(0)
+    script = (f"set -eo pipefail\nkc_quiet() {{ {stub}; }}\n{fn}\n"
+              'lh_crd_probe settings.longhorn.io\necho "S=$LH_CRD_STATE|E=$LH_CRD_ERR"\n')
+    r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=10)
+    assert r.returncode == 0, (label, r.stderr)
+    assert r.stdout.strip() == f"S={state}|E={err}", label
+
+
 def test_restore_only_keeps_the_marker_on_a_read_error(lh, tmp_path):
     lm.write(lh.state_dir_path, "c1", "3")
     lh.state = {"value": "0", "crd": "error"}

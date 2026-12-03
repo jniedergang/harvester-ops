@@ -1009,7 +1009,7 @@ lh_crd_probe() {
         LH_CRD_STATE=absent
     else
         LH_CRD_STATE=unknown
-        LH_CRD_ERR="$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | head -n 1 | cut -c1-200)"
+        LH_CRD_ERR="$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | head -n 1 | cut -c1-200)" || true
         [[ -n "$LH_CRD_ERR" ]] || LH_CRD_ERR="kubectl failed"
     fi
 }
