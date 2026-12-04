@@ -1151,18 +1151,44 @@ d'évalué ; le rapport l'a dit et a été rangé **Non lu**.
 Le compte d'audit a été posé pour une version plus ancienne de
 harvester-reports. Son rôle ne couvre pas les sortes lues depuis (migrations
 d'instances, demandes de volume, classes de stockage, sauvegardes,
-configurations VLAN, réseaux de cluster, Longhorn, pods du lanceur) :
-chacune est un `Forbidden` et les règles qui en ont besoin ne sont pas
-évaluables. Réappliquez `examples/rbac-readonly.yaml` de la version
-embarquée par la console (0.7.0 en 2.11.2) à chaque mise à jour de
+configurations VLAN, réseaux de cluster, Longhorn, pods du lanceur, et
+depuis la 0.8.0 nœuds Longhorn et états VLAN) : chacune est un `Forbidden`
+et les règles qui en ont besoin ne sont pas évaluables. Réappliquez
+`examples/rbac-readonly.yaml` de la version embarquée par la console (0.8.0
+en 2.11.3) à chaque mise à jour de
 harvester-reports, et `examples/rbac-guest-drivers.yaml` si les pilotes
 invités sont relevés.
+
+### Un audit combiné plante sur un paquet de support (`audit_crashed`)
+
+Un paquet de support corrompu ou tronqué peut arrêter un audit lancé avec
+`--cluster NOM --bundle FICHIER`. Auditez de nouveau le cluster sans
+`--bundle` : l'état en direct seul donne toutes les règles sauf les règles
+d'hôtes qui lisent le paquet. Produisez un nouveau paquet pour celles-là.
+
+### Un audit combiné refuse le paquet
+
+`--bundle: not found or not readable by the console account`. Lancé en
+root, `harvester-audit` passe sur le compte de la console avant toute
+lecture : rendez le paquet lisible par le groupe `harvester-ops`
+(`chgrp harvester-ops FICHIER; chmod g+r FICHIER`). Le même passage retire
+`HARVESTER_REPORTS_NODE_WORKERS` : employez (le `PATH` est nécessaire là
+où le `secure_path` de sudo omet `/usr/local/bin`, comme sur SUSE)
+`sudo -u harvester-ops env PATH=/usr/local/bin:/usr/bin:/bin HARVESTER_REPORTS_NODE_WORKERS=N harvester-audit run ...`.
+
+### Un audit en ligne de commande dit `kubectl_missing`
+
+`harvester-audit` n'a trouvé aucun kubectl dans le `PATH` de la commande.
+Sur un hôte, installez-le par `sudo ./install.sh --install-kubectl` (dans
+`/usr/local/bin`), et donnez un `PATH` qui contient `/usr/local/bin` à une
+commande `sudo -u harvester-ops`. Avant la 2.11.3, ce cas était rapporté
+`cluster_unreachable`.
 
 ### Un audit prend des minutes sur un cluster
 
 Un cluster dont le serveur d'API accepte la connexion mais ne répond jamais
-coûte quinze fois `kubectl_timeout_s` (une par sorte lue : 15 minutes avec le
-défaut de 60 s) avant d'être dit `read_timeout`. Baisser
+coûte dix-sept fois `kubectl_timeout_s` (une par sorte lue depuis la 2.11.3 :
+17 minutes avec le défaut de 60 s) avant d'être dit `read_timeout`. Baisser
 `kubectl_timeout_s` dans `<état>/reports-settings.json` (10 s au moins, relu
 à chaque lancement), ou laisser ce cluster de côté. `run_timeout_min` (30)
 arrête toute l'action.

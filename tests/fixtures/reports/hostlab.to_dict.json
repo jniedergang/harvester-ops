@@ -1,0 +1,4322 @@
+{
+ "clusters": [
+  {
+   "cluster": {
+    "additional_guest_memory_overhead_ratio": null,
+    "backup_target_set": true,
+    "cluster_networks": [
+     "mgmt",
+     "vmnet"
+    ],
+    "collected": [
+     "ClusterNetwork",
+     "KubeVirt",
+     "LauncherPod",
+     "LonghornNode",
+     "LonghornSetting",
+     "LonghornVolume",
+     "NetworkAttachmentDefinition",
+     "Node",
+     "PersistentVolumeClaim",
+     "Setting",
+     "StorageClass",
+     "VirtualMachine",
+     "VirtualMachineBackup",
+     "VirtualMachineInstance",
+     "VirtualMachineInstanceMigration",
+     "VlanConfig",
+     "VlanStatus"
+    ],
+    "collected_at": "2026-11-30T09:15:00Z",
+    "default_cpu_model": "",
+    "default_eviction_strategy": "",
+    "default_grace_seconds": 120,
+    "errors": [],
+    "harvester_settings": {
+     "auto-rotate-rke2-certs": "{\"enable\":false,\"expiringInHours\":240}",
+     "csi-driver-config": "{\"driver.longhorn.io\":{\"volumeSnapshotClassName\":\"longhorn-snapshot\",\"backupVolumeSnapshotClassName\":\"longhorn\"}}",
+     "ntp-servers": "{\"ntpServers\":[]}",
+     "storage-network": "",
+     "upgrade-config": "{\"imagePreloadOption\":{\"strategy\":{\"type\":\"sequential\"}},\"restoreVM\": false}",
+     "vm-force-reset-policy": "{\"enable\":true,\"period\":15}"
+    },
+    "hosts": [
+     {
+      "addresses": [],
+      "alloc_cpu": 16.0,
+      "alloc_memory_gib": 62.0,
+      "bonds": [
+       {
+        "active": 1,
+        "name": "mgmt-bo",
+        "slaves": 2
+       }
+      ],
+      "bundle_sections": {
+       "cmdline": true,
+       "cpupower": false,
+       "etc": true,
+       "iscsi": true,
+       "lsblk": true,
+       "lscpu": true,
+       "meminfo": true,
+       "sysctl": true,
+       "thp": true,
+       "timedatectl": true
+      },
+      "clocksource": "tsc",
+      "cmdline": "BOOT_IMAGE=(loop0)/boot/vmlinuz console=tty1 root=LABEL=COS_STATE panic=0",
+      "container_runtime": "",
+      "cores_per_socket": 8,
+      "cpu_flags": [
+       "avx2",
+       "avx512f",
+       "constant_tsc",
+       "de",
+       "fpu",
+       "mce",
+       "msr",
+       "nonstop_tsc",
+       "pae",
+       "pse",
+       "tsc",
+       "vme",
+       "vmx"
+      ],
+      "cpu_frequency_mhz": null,
+      "cpu_model": "Intel(R) Xeon(R) Gold 6100 CPU @ 2.10GHz",
+      "cpufreq_driver": "",
+      "cstates": null,
+      "data_sources": {
+       "addresses": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "alloc_cpu": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "alloc_memory_gib": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "bonds": [
+        "prometheus",
+        "2026-11-30T09:15:00Z"
+       ],
+       "clocksource": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "cmdline": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "cores_per_socket": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "cpu_flags": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "cpu_model": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "disks": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "dm_schedulers": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "governor": [
+        "prometheus",
+        "2026-11-30T09:15:00Z"
+       ],
+       "harvester_version": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "hugepage_size_kib": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "hugepages_free": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "hugepages_total": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "iscsi_initiator": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "iscsi_node_paths": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "iscsi_sessions": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "iscsi_timeouts": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "kernel": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "kernel_events": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "kernel_log_window": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "kubevirt_cpu_models": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "kubevirt_features": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "kubevirt_host_model": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "kubevirt_schedulable": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "longhorn_disks": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "memory_gib": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "memory_running_gib": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "multipath": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "nics": [
+        "prometheus",
+        "2026-11-30T09:15:00Z"
+       ],
+       "ntp_offset_seconds": [
+        "prometheus",
+        "2026-11-30T09:15:00Z"
+       ],
+       "ntp_synchronized": [
+        "prometheus",
+        "2026-11-30T09:15:00Z"
+       ],
+       "numa_cpus": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "numa_memory_gib": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "numa_nodes": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "oem_files": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "os_image": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "ready": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "reserved_cpu": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "reserved_memory_gib": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "roles": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "schedulable": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "sockets": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "swap_total_gib": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "sysctl": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "thp": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "threads": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "threads_per_core": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "vcpu_running": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "vms_running": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ]
+      },
+      "disk_latency_ms": {},
+      "disks": [
+       {
+        "count": 1,
+        "model": "SSD 960GB DEMO",
+        "names": [
+         "sda"
+        ],
+        "rotational": false,
+        "scheduler": "none",
+        "size": "894G",
+        "smart": "PASSED"
+       },
+       {
+        "count": 1,
+        "model": "FlashArray",
+        "names": [
+         "sdb"
+        ],
+        "rotational": false,
+        "scheduler": "mq-deadline",
+        "size": "2T",
+        "smart": ""
+       }
+      ],
+      "dm_schedulers": {
+       "none": 1
+      },
+      "governor": "performance",
+      "harvester_version": "v1.8.2",
+      "hugepage_size_kib": 2048,
+      "hugepages_free": 0,
+      "hugepages_total": 0,
+      "in_cluster": true,
+      "iscsi_initiator": "iqn.1996-04.de.suse:01:aaaa0001",
+      "iscsi_node_paths": {
+       "iqn.2010-06.com.purestorage:flasharray.demo0001": 3
+      },
+      "iscsi_session_count": null,
+      "iscsi_sessions": {
+       "iqn.2010-06.com.purestorage:flasharray.demo0001": 3
+      },
+      "iscsi_timeouts": {
+       "node.session.err_timeo.abort_timeout": "15",
+       "node.session.timeo.replacement_timeout": "120"
+      },
+      "kernel": "6.12.0-1-default",
+      "kernel_events": {},
+      "kernel_log_incomplete": "",
+      "kernel_log_window": [
+       "2026-11-07T15:42:29Z",
+       "2026-11-07T15:42:29Z"
+      ],
+      "kubelet_reserved": {},
+      "kubelet_version": "",
+      "kubevirt_cpu_models": [
+       "Skylake-Server"
+      ],
+      "kubevirt_features": [],
+      "kubevirt_host_model": "Skylake-Server",
+      "kubevirt_schedulable": true,
+      "longhorn_disks": [],
+      "memory_available_ratio": null,
+      "memory_gib": 64.0,
+      "memory_running_gib": 68.0,
+      "multipath": {
+       "blacklist_exceptions": [],
+       "defaults": {
+        "find_multipaths": "yes",
+        "polling_interval": "10"
+       },
+       "devices": [
+        {
+         "dev_loss_tmo": "600",
+         "failback": "immediate",
+         "fast_io_fail_tmo": "10",
+         "features": "0",
+         "hardware_handler": "1 alua",
+         "no_path_retry": "0",
+         "path_checker": "tur",
+         "path_grouping_policy": "group_by_prio",
+         "path_selector": "service-time 0",
+         "prio": "alua",
+         "product": "FlashArray",
+         "vendor": "PURE"
+        }
+       ],
+       "files": [
+        "/etc/multipath.conf"
+       ]
+      },
+      "multipath_read": true,
+      "name": "node-a",
+      "nics": [
+       {
+        "carrier": 1,
+        "mtu": 9000,
+        "name": "eth1",
+        "speed_mbps": 10000
+       },
+       {
+        "mtu": 1500,
+        "name": "mgmt-br"
+       },
+       {
+        "mtu": 9000,
+        "name": "vmnet-br"
+       }
+      ],
+      "ntp_offset_seconds": 0.002,
+      "ntp_synchronized": true,
+      "numa_cpus": [
+       8,
+       8
+      ],
+      "numa_memory_gib": 32.0,
+      "numa_nodes": 2,
+      "oem_files": [
+       {
+        "categories": [
+         "udev"
+        ],
+        "name": "91-vendor-udev.yaml"
+       },
+       {
+        "categories": [
+         "multipath"
+        ],
+        "name": "99-multipath.yaml"
+       }
+      ],
+      "os_image": "Harvester v1.8.2",
+      "ready": true,
+      "reserved_cpu": 0.0,
+      "reserved_memory_gib": 2.0,
+      "roles": [],
+      "schedulable": true,
+      "sockets": 1,
+      "sources": {
+       "api": {
+        "captured_at": "2026-11-30T09:15:00Z",
+        "detail": "node object",
+        "status": "ok"
+       },
+       "bundle": {
+        "captured_at": "2026-11-30T09:15:00Z",
+        "detail": "supportconfig, kernel log, OEM files",
+        "status": "ok"
+       },
+       "prometheus": {
+        "captured_at": "2026-11-30T09:15:00Z",
+        "detail": "node-exporter, window 24h",
+        "status": "ok"
+       }
+      },
+      "swap_total_gib": 0.0,
+      "sysctl": {
+       "vm.overcommit_memory": "1",
+       "vm.swappiness": "60"
+      },
+      "thp": "always",
+      "threads": 16,
+      "threads_per_core": 2,
+      "vcpu_running": 18,
+      "vms_running": 2
+     },
+     {
+      "addresses": [],
+      "alloc_cpu": 16.0,
+      "alloc_memory_gib": 62.0,
+      "bonds": [
+       {
+        "active": 2,
+        "name": "mgmt-bo",
+        "slaves": 2
+       }
+      ],
+      "bundle_sections": {
+       "cmdline": true,
+       "cpupower": false,
+       "etc": true,
+       "iscsi": true,
+       "lsblk": true,
+       "lscpu": true,
+       "meminfo": true,
+       "sysctl": true,
+       "thp": true,
+       "timedatectl": true
+      },
+      "clocksource": "tsc",
+      "cmdline": "BOOT_IMAGE=(loop0)/boot/vmlinuz console=tty1 root=LABEL=COS_STATE panic=0",
+      "container_runtime": "",
+      "cores_per_socket": 8,
+      "cpu_flags": [
+       "avx2",
+       "avx512f",
+       "constant_tsc",
+       "de",
+       "fpu",
+       "mce",
+       "msr",
+       "nonstop_tsc",
+       "pae",
+       "pse",
+       "tsc",
+       "vme",
+       "vmx"
+      ],
+      "cpu_frequency_mhz": null,
+      "cpu_model": "Intel(R) Xeon(R) Gold 6100 CPU @ 2.10GHz",
+      "cpufreq_driver": "",
+      "cstates": null,
+      "data_sources": {
+       "addresses": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "alloc_cpu": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "alloc_memory_gib": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "bonds": [
+        "prometheus",
+        "2026-11-30T09:15:00Z"
+       ],
+       "clocksource": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "cmdline": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "cores_per_socket": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "cpu_flags": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "cpu_model": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "disks": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "dm_schedulers": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "governor": [
+        "prometheus",
+        "2026-11-30T09:15:00Z"
+       ],
+       "harvester_version": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "hugepage_size_kib": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "hugepages_free": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "hugepages_total": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "iscsi_initiator": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "iscsi_node_paths": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "iscsi_sessions": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "iscsi_timeouts": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "kernel": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "kernel_events": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "kernel_log_window": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "kubevirt_cpu_models": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "kubevirt_features": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "kubevirt_host_model": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "kubevirt_schedulable": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "longhorn_disks": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "memory_gib": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "memory_running_gib": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "multipath": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "nics": [
+        "prometheus",
+        "2026-11-30T09:15:00Z"
+       ],
+       "ntp_offset_seconds": [
+        "prometheus",
+        "2026-11-30T09:15:00Z"
+       ],
+       "ntp_synchronized": [
+        "prometheus",
+        "2026-11-30T09:15:00Z"
+       ],
+       "numa_cpus": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "numa_memory_gib": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "numa_nodes": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "oem_files": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "os_image": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "ready": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "reserved_cpu": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "reserved_memory_gib": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "roles": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "schedulable": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "sockets": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "swap_total_gib": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "sysctl": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "thp": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "threads": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "threads_per_core": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "vcpu_running": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "vms_running": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ]
+      },
+      "disk_latency_ms": {},
+      "disks": [
+       {
+        "count": 1,
+        "model": "SSD 960GB DEMO",
+        "names": [
+         "sda"
+        ],
+        "rotational": false,
+        "scheduler": "none",
+        "size": "894G",
+        "smart": "PASSED"
+       },
+       {
+        "count": 1,
+        "model": "FlashArray",
+        "names": [
+         "sdb"
+        ],
+        "rotational": false,
+        "scheduler": "mq-deadline",
+        "size": "2T",
+        "smart": ""
+       }
+      ],
+      "dm_schedulers": {
+       "none": 1
+      },
+      "governor": "performance",
+      "harvester_version": "v1.8.2",
+      "hugepage_size_kib": 2048,
+      "hugepages_free": 0,
+      "hugepages_total": 0,
+      "in_cluster": true,
+      "iscsi_initiator": "iqn.1996-04.de.suse:01:aaaa0002",
+      "iscsi_node_paths": {
+       "iqn.2010-06.com.purestorage:flasharray.demo0001": 4
+      },
+      "iscsi_session_count": null,
+      "iscsi_sessions": {
+       "iqn.2010-06.com.purestorage:flasharray.demo0001": 4
+      },
+      "iscsi_timeouts": {
+       "node.session.err_timeo.abort_timeout": "15",
+       "node.session.timeo.replacement_timeout": "120"
+      },
+      "kernel": "6.12.0-1-default",
+      "kernel_events": {
+       "cgroup_oom_kill": {
+        "count": 1,
+        "first": "2026-11-21T08:00:00Z",
+        "last": "2026-11-21T08:00:00Z"
+       },
+       "soft_lockup": {
+        "count": 1,
+        "first": "2026-11-20T03:12:44Z",
+        "last": "2026-11-20T03:12:44Z"
+       }
+      },
+      "kernel_log_incomplete": "",
+      "kernel_log_window": [
+       "2026-11-07T15:42:29Z",
+       "2026-11-21T08:00:00Z"
+      ],
+      "kubelet_reserved": {},
+      "kubelet_version": "",
+      "kubevirt_cpu_models": [
+       "Skylake-Server"
+      ],
+      "kubevirt_features": [],
+      "kubevirt_host_model": "Skylake-Server",
+      "kubevirt_schedulable": true,
+      "longhorn_disks": [],
+      "memory_available_ratio": null,
+      "memory_gib": 64.0,
+      "memory_running_gib": 48.0,
+      "multipath": {
+       "blacklist_exceptions": [],
+       "defaults": {
+        "find_multipaths": "yes",
+        "polling_interval": "10"
+       },
+       "devices": [
+        {
+         "dev_loss_tmo": "600",
+         "failback": "immediate",
+         "fast_io_fail_tmo": "10",
+         "features": "0",
+         "hardware_handler": "1 alua",
+         "no_path_retry": "0",
+         "path_checker": "tur",
+         "path_grouping_policy": "group_by_prio",
+         "path_selector": "service-time 0",
+         "prio": "alua",
+         "product": "FlashArray",
+         "vendor": "PURE"
+        }
+       ],
+       "files": [
+        "/etc/multipath.conf"
+       ]
+      },
+      "multipath_read": true,
+      "name": "node-b",
+      "nics": [
+       {
+        "carrier": 1,
+        "mtu": 9000,
+        "name": "eth1",
+        "speed_mbps": 1000
+       },
+       {
+        "mtu": 1500,
+        "name": "mgmt-br"
+       },
+       {
+        "mtu": 9000,
+        "name": "vmnet-br"
+       }
+      ],
+      "ntp_offset_seconds": 0.002,
+      "ntp_synchronized": true,
+      "numa_cpus": [
+       8,
+       8
+      ],
+      "numa_memory_gib": 32.0,
+      "numa_nodes": 2,
+      "oem_files": [
+       {
+        "categories": [
+         "udev"
+        ],
+        "name": "91-vendor-udev.yaml"
+       },
+       {
+        "categories": [
+         "multipath"
+        ],
+        "name": "99-multipath.yaml"
+       }
+      ],
+      "os_image": "Harvester v1.8.2",
+      "ready": true,
+      "reserved_cpu": 0.0,
+      "reserved_memory_gib": 2.0,
+      "roles": [],
+      "schedulable": true,
+      "sockets": 1,
+      "sources": {
+       "api": {
+        "captured_at": "2026-11-30T09:15:00Z",
+        "detail": "node object",
+        "status": "ok"
+       },
+       "bundle": {
+        "captured_at": "2026-11-30T09:15:00Z",
+        "detail": "supportconfig, kernel log, OEM files",
+        "status": "ok"
+       },
+       "prometheus": {
+        "captured_at": "2026-11-30T09:15:00Z",
+        "detail": "node-exporter, window 24h",
+        "status": "ok"
+       }
+      },
+      "swap_total_gib": 4.0,
+      "sysctl": {
+       "vm.overcommit_memory": "1",
+       "vm.swappiness": "60"
+      },
+      "thp": "always",
+      "threads": 16,
+      "threads_per_core": 2,
+      "vcpu_running": 12,
+      "vms_running": 2
+     },
+     {
+      "addresses": [],
+      "alloc_cpu": 16.0,
+      "alloc_memory_gib": 30.0,
+      "bonds": [
+       {
+        "active": 2,
+        "name": "mgmt-bo",
+        "slaves": 2
+       }
+      ],
+      "bundle_sections": {
+       "cmdline": true,
+       "cpupower": false,
+       "etc": true,
+       "iscsi": true,
+       "lsblk": true,
+       "lscpu": true,
+       "meminfo": true,
+       "sysctl": true,
+       "thp": true,
+       "timedatectl": true
+      },
+      "clocksource": "tsc",
+      "cmdline": "BOOT_IMAGE=(loop0)/boot/vmlinuz console=tty1 root=LABEL=COS_STATE panic=0",
+      "container_runtime": "",
+      "cores_per_socket": 8,
+      "cpu_flags": [
+       "avx2",
+       "avx512f",
+       "constant_tsc",
+       "de",
+       "fpu",
+       "mce",
+       "msr",
+       "nonstop_tsc",
+       "pae",
+       "pse",
+       "tsc",
+       "vme",
+       "vmx"
+      ],
+      "cpu_frequency_mhz": null,
+      "cpu_model": "Intel(R) Xeon(R) Gold 6200 CPU @ 2.50GHz",
+      "cpufreq_driver": "",
+      "cstates": null,
+      "data_sources": {
+       "addresses": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "alloc_cpu": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "alloc_memory_gib": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "bonds": [
+        "prometheus",
+        "2026-11-30T09:15:00Z"
+       ],
+       "clocksource": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "cmdline": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "cores_per_socket": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "cpu_flags": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "cpu_model": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "disks": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "dm_schedulers": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "governor": [
+        "prometheus",
+        "2026-11-30T09:15:00Z"
+       ],
+       "harvester_version": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "hugepage_size_kib": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "hugepages_free": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "hugepages_total": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "iscsi_initiator": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "iscsi_node_paths": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "iscsi_sessions": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "iscsi_timeouts": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "kernel": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "kernel_events": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "kernel_log_window": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "kubevirt_cpu_models": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "kubevirt_features": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "kubevirt_host_model": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "kubevirt_schedulable": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "longhorn_disks": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "memory_gib": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "memory_running_gib": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "multipath": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "nics": [
+        "prometheus",
+        "2026-11-30T09:15:00Z"
+       ],
+       "ntp_offset_seconds": [
+        "prometheus",
+        "2026-11-30T09:15:00Z"
+       ],
+       "ntp_synchronized": [
+        "prometheus",
+        "2026-11-30T09:15:00Z"
+       ],
+       "numa_cpus": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "numa_memory_gib": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "numa_nodes": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "oem_files": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "os_image": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "ready": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "reserved_cpu": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "reserved_memory_gib": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "roles": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "schedulable": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "sockets": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "swap_total_gib": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "sysctl": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "thp": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "threads": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "threads_per_core": [
+        "bundle",
+        "2026-11-30T09:15:00Z"
+       ],
+       "vcpu_running": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "vms_running": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ]
+      },
+      "disk_latency_ms": {},
+      "disks": [
+       {
+        "count": 1,
+        "model": "SSD 960GB DEMO",
+        "names": [
+         "sda"
+        ],
+        "rotational": false,
+        "scheduler": "none",
+        "size": "894G",
+        "smart": "PASSED"
+       },
+       {
+        "count": 1,
+        "model": "FlashArray",
+        "names": [
+         "sdb"
+        ],
+        "rotational": false,
+        "scheduler": "mq-deadline",
+        "size": "2T",
+        "smart": ""
+       }
+      ],
+      "dm_schedulers": {
+       "none": 1
+      },
+      "governor": "powersave",
+      "harvester_version": "v1.8.2",
+      "hugepage_size_kib": 2048,
+      "hugepages_free": 512,
+      "hugepages_total": 512,
+      "in_cluster": true,
+      "iscsi_initiator": "iqn.1996-04.de.suse:01:aaaa0003",
+      "iscsi_node_paths": {
+       "iqn.2010-06.com.purestorage:flasharray.demo0001": 4
+      },
+      "iscsi_session_count": null,
+      "iscsi_sessions": {
+       "iqn.2010-06.com.purestorage:flasharray.demo0001": 4
+      },
+      "iscsi_timeouts": {
+       "node.session.err_timeo.abort_timeout": "15",
+       "node.session.timeo.replacement_timeout": "120"
+      },
+      "kernel": "6.12.0-1-default",
+      "kernel_events": {
+       "io_error": {
+        "count": 1,
+        "devices": {
+         "sdb": 1
+        },
+        "first": "2026-11-22T10:00:00Z",
+        "last": "2026-11-22T10:00:00Z"
+       }
+      },
+      "kernel_log_incomplete": "",
+      "kernel_log_window": [
+       "2026-11-07T15:42:29Z",
+       "2026-11-22T10:00:00Z"
+      ],
+      "kubelet_reserved": {},
+      "kubelet_version": "",
+      "kubevirt_cpu_models": [
+       "Cascadelake-Server",
+       "Skylake-Server"
+      ],
+      "kubevirt_features": [],
+      "kubevirt_host_model": "Cascadelake-Server",
+      "kubevirt_schedulable": true,
+      "longhorn_disks": [],
+      "memory_available_ratio": null,
+      "memory_gib": 32.0,
+      "memory_running_gib": 0.0,
+      "multipath": {
+       "blacklist_exceptions": [],
+       "defaults": {
+        "find_multipaths": "yes",
+        "polling_interval": "10"
+       },
+       "devices": [
+        {
+         "dev_loss_tmo": "600",
+         "failback": "immediate",
+         "fast_io_fail_tmo": "10",
+         "features": "0",
+         "hardware_handler": "1 alua",
+         "no_path_retry": "queue",
+         "path_checker": "tur",
+         "path_grouping_policy": "group_by_prio",
+         "path_selector": "service-time 0",
+         "prio": "alua",
+         "product": "FlashArray",
+         "vendor": "PURE"
+        }
+       ],
+       "files": [
+        "/etc/multipath.conf"
+       ]
+      },
+      "multipath_read": true,
+      "name": "node-c",
+      "nics": [
+       {
+        "carrier": 1,
+        "mtu": 1500,
+        "name": "eth1",
+        "speed_mbps": 10000
+       },
+       {
+        "mtu": 1500,
+        "name": "mgmt-br"
+       },
+       {
+        "mtu": 1500,
+        "name": "vmnet-br"
+       }
+      ],
+      "ntp_offset_seconds": 0.002,
+      "ntp_synchronized": true,
+      "numa_cpus": [
+       16,
+       16
+      ],
+      "numa_memory_gib": 16.0,
+      "numa_nodes": 2,
+      "oem_files": [
+       {
+        "categories": [
+         "multipath"
+        ],
+        "name": "99-multipath.yaml"
+       }
+      ],
+      "os_image": "Harvester v1.8.2",
+      "ready": true,
+      "reserved_cpu": 0.0,
+      "reserved_memory_gib": 2.0,
+      "roles": [],
+      "schedulable": true,
+      "sockets": 2,
+      "sources": {
+       "api": {
+        "captured_at": "2026-11-30T09:15:00Z",
+        "detail": "node object",
+        "status": "ok"
+       },
+       "bundle": {
+        "captured_at": "2026-11-30T09:15:00Z",
+        "detail": "supportconfig, kernel log, OEM files",
+        "status": "ok"
+       },
+       "prometheus": {
+        "captured_at": "2026-11-30T09:15:00Z",
+        "detail": "node-exporter, window 24h",
+        "status": "ok"
+       }
+      },
+      "swap_total_gib": 0.0,
+      "sysctl": {
+       "vm.overcommit_memory": "1",
+       "vm.swappiness": "60"
+      },
+      "thp": "always",
+      "threads": 16,
+      "threads_per_core": 2,
+      "vcpu_running": 0,
+      "vms_running": 0
+     },
+     {
+      "addresses": [],
+      "alloc_cpu": 16.0,
+      "alloc_memory_gib": 62.0,
+      "bonds": [
+       {
+        "active": 2,
+        "name": "mgmt-bo",
+        "slaves": 2
+       }
+      ],
+      "bundle_sections": {},
+      "clocksource": "",
+      "cmdline": null,
+      "container_runtime": "",
+      "cores_per_socket": null,
+      "cpu_flags": null,
+      "cpu_frequency_mhz": null,
+      "cpu_model": "",
+      "cpufreq_driver": "",
+      "cstates": null,
+      "data_sources": {
+       "addresses": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "alloc_cpu": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "alloc_memory_gib": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "bonds": [
+        "prometheus",
+        "2026-11-30T09:15:00Z"
+       ],
+       "governor": [
+        "prometheus",
+        "2026-11-30T09:15:00Z"
+       ],
+       "kernel": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "kubevirt_cpu_models": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "kubevirt_features": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "kubevirt_schedulable": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "longhorn_disks": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "memory_gib": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "memory_running_gib": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "nics": [
+        "prometheus",
+        "2026-11-30T09:15:00Z"
+       ],
+       "ntp_offset_seconds": [
+        "prometheus",
+        "2026-11-30T09:15:00Z"
+       ],
+       "ntp_synchronized": [
+        "prometheus",
+        "2026-11-30T09:15:00Z"
+       ],
+       "os_image": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "ready": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "reserved_cpu": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "reserved_memory_gib": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "roles": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "schedulable": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "threads": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "vcpu_running": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ],
+       "vms_running": [
+        "api",
+        "2026-11-30T09:15:00Z"
+       ]
+      },
+      "disk_latency_ms": {},
+      "disks": null,
+      "dm_schedulers": {},
+      "governor": "performance",
+      "harvester_version": "",
+      "hugepage_size_kib": null,
+      "hugepages_free": null,
+      "hugepages_total": null,
+      "in_cluster": true,
+      "iscsi_initiator": null,
+      "iscsi_node_paths": null,
+      "iscsi_session_count": null,
+      "iscsi_sessions": null,
+      "iscsi_timeouts": {},
+      "kernel": "6.4.0-1-default",
+      "kernel_events": null,
+      "kernel_log_incomplete": "",
+      "kernel_log_window": [],
+      "kubelet_reserved": {},
+      "kubelet_version": "",
+      "kubevirt_cpu_models": [],
+      "kubevirt_features": [],
+      "kubevirt_host_model": "",
+      "kubevirt_schedulable": true,
+      "longhorn_disks": [],
+      "memory_available_ratio": null,
+      "memory_gib": 64.0,
+      "memory_running_gib": 0.0,
+      "multipath": null,
+      "multipath_read": false,
+      "name": "node-d",
+      "nics": [
+       {
+        "carrier": 1,
+        "mtu": 9000,
+        "name": "eth1",
+        "speed_mbps": 10000
+       },
+       {
+        "mtu": 1500,
+        "name": "mgmt-br"
+       },
+       {
+        "mtu": 9000,
+        "name": "vmnet-br"
+       }
+      ],
+      "ntp_offset_seconds": 0.002,
+      "ntp_synchronized": false,
+      "numa_cpus": [],
+      "numa_memory_gib": null,
+      "numa_nodes": null,
+      "oem_files": null,
+      "os_image": "Harvester v1.7.0",
+      "ready": true,
+      "reserved_cpu": 0.0,
+      "reserved_memory_gib": 2.0,
+      "roles": [],
+      "schedulable": false,
+      "sockets": null,
+      "sources": {
+       "api": {
+        "captured_at": "2026-11-30T09:15:00Z",
+        "detail": "node object",
+        "status": "ok"
+       },
+       "bundle": {
+        "captured_at": "2026-11-30T09:15:00Z",
+        "detail": "this node was not collected in the support bundle",
+        "status": "missing"
+       },
+       "prometheus": {
+        "captured_at": "2026-11-30T09:15:00Z",
+        "detail": "node-exporter, window 24h",
+        "status": "ok"
+       }
+      },
+      "swap_total_gib": null,
+      "sysctl": {},
+      "thp": "",
+      "threads": 16,
+      "threads_per_core": null,
+      "vcpu_running": 0,
+      "vms_running": 0
+     }
+    ],
+    "longhorn_settings": {
+     "replica-auto-balance": "best-effort",
+     "replica-soft-anti-affinity": "true",
+     "storage-minimal-available-percentage": "25"
+    },
+    "migration_bandwidth": "0",
+    "migration_network": "",
+    "nads": [
+     {
+      "cluster_network": "vmnet",
+      "disable_container_interface": null,
+      "mtu": 1500,
+      "name": "vlan10",
+      "namespace": "demo",
+      "type": "bridge"
+     }
+    ],
+    "nodes": [
+     {
+      "addresses": [],
+      "alloc_cpu": 16.0,
+      "alloc_memory_gib": 62.0,
+      "container_runtime": "",
+      "cpu": 16.0,
+      "kernel": "6.12.0-1-default",
+      "kubelet": "",
+      "labels": {
+       "cpu-model-migration.node.kubevirt.io/Skylake-Server": "true",
+       "cpu-model.node.kubevirt.io/Skylake-Server": "true",
+       "host-model-cpu.node.kubevirt.io/Skylake-Server": "true",
+       "kubernetes.io/hostname": "node-a",
+       "kubevirt.io/schedulable": "true"
+      },
+      "maintenance": "",
+      "memory_gib": 64.0,
+      "name": "node-a",
+      "os_image": "Harvester v1.8.2",
+      "ready": true,
+      "taints": [],
+      "unschedulable": false
+     },
+     {
+      "addresses": [],
+      "alloc_cpu": 16.0,
+      "alloc_memory_gib": 62.0,
+      "container_runtime": "",
+      "cpu": 16.0,
+      "kernel": "6.12.0-1-default",
+      "kubelet": "",
+      "labels": {
+       "cpu-model-migration.node.kubevirt.io/Skylake-Server": "true",
+       "cpu-model.node.kubevirt.io/Skylake-Server": "true",
+       "host-model-cpu.node.kubevirt.io/Skylake-Server": "true",
+       "kubernetes.io/hostname": "node-b",
+       "kubevirt.io/schedulable": "true",
+       "network.harvesterhci.io/vmnet": "true"
+      },
+      "maintenance": "",
+      "memory_gib": 64.0,
+      "name": "node-b",
+      "os_image": "Harvester v1.8.2",
+      "ready": true,
+      "taints": [],
+      "unschedulable": false
+     },
+     {
+      "addresses": [],
+      "alloc_cpu": 16.0,
+      "alloc_memory_gib": 30.0,
+      "container_runtime": "",
+      "cpu": 16.0,
+      "kernel": "6.12.0-1-default",
+      "kubelet": "",
+      "labels": {
+       "cpu-model-migration.node.kubevirt.io/Skylake-Server": "true",
+       "cpu-model.node.kubevirt.io/Cascadelake-Server": "true",
+       "cpu-model.node.kubevirt.io/Skylake-Server": "true",
+       "host-model-cpu.node.kubevirt.io/Cascadelake-Server": "true",
+       "kubernetes.io/hostname": "node-c",
+       "kubevirt.io/schedulable": "true",
+       "network.harvesterhci.io/vmnet": "true"
+      },
+      "maintenance": "",
+      "memory_gib": 32.0,
+      "name": "node-c",
+      "os_image": "Harvester v1.8.2",
+      "ready": true,
+      "taints": [],
+      "unschedulable": false
+     },
+     {
+      "addresses": [],
+      "alloc_cpu": 16.0,
+      "alloc_memory_gib": 62.0,
+      "container_runtime": "",
+      "cpu": 16.0,
+      "kernel": "6.4.0-1-default",
+      "kubelet": "",
+      "labels": {
+       "kubernetes.io/hostname": "node-d",
+       "kubevirt.io/schedulable": "true",
+       "node-labeller.kubevirt.io/obsolete-host-model": "Broadwell-noTSX"
+      },
+      "maintenance": "completed",
+      "memory_gib": 64.0,
+      "name": "node-d",
+      "os_image": "Harvester v1.7.0",
+      "ready": true,
+      "taints": [],
+      "unschedulable": true
+     }
+    ],
+    "overcommit": {
+     "cpu": 1600,
+     "memory": 100,
+     "storage": 200
+    },
+    "settings_read": true,
+    "version": "v1.8.2",
+    "vlan_status": [],
+    "vlanconfigs": [
+     {
+      "cluster_network": "vmnet",
+      "mtu": 9000,
+      "name": "vmnet-a",
+      "nics": [
+       "eth1"
+      ],
+      "node_selector": {
+       "kubernetes.io/hostname": "node-b"
+      }
+     },
+     {
+      "cluster_network": "vmnet",
+      "mtu": 1500,
+      "name": "vmnet-b",
+      "nics": [
+       "eth1"
+      ],
+      "node_selector": {
+       "kubernetes.io/hostname": "node-c"
+      }
+     }
+    ],
+    "vmdp_latest": {
+     "SUSE Block Driver": "2.6.0.24",
+     "SUSE Bus/Balloon Driver": "2.6.0.14",
+     "SUSE Network Driver": "2.6.1.51",
+     "SUSE SCSI Driver": "1.0.1.18",
+     "SUSE Serial Driver": "1.0.1.14"
+    },
+    "vmi_read": true
+   },
+   "counts": {
+    "AGENT-MISSING": {
+     "finding": 1,
+     "na": 1,
+     "pass": 3
+    },
+    "BACKUP-COVERAGE": {
+     "finding": 4,
+     "na": 0,
+     "pass": 4
+    },
+    "CLUSTER-N1-HEADROOM": {
+     "finding": 1,
+     "na": 0,
+     "pass": 0
+    },
+    "CLUSTER-RESILIENCE-SETTINGS": {
+     "finding": 2,
+     "na": 0,
+     "pass": 1
+    },
+    "CPU-LIMIT-EQ-VCPU": {
+     "finding": 4,
+     "na": 1,
+     "pass": 0
+    },
+    "CPU-MODEL-NOT-PORTABLE": {
+     "finding": 5,
+     "na": 0,
+     "pass": 0
+    },
+    "DC-ANTIAFFINITY": {
+     "finding": 0,
+     "na": 1,
+     "pass": 0
+    },
+    "DC-RESTORE-ROLLBACK": {
+     "finding": 1,
+     "na": 0,
+     "pass": 4
+    },
+    "DC-SIZING": {
+     "finding": 1,
+     "na": 0,
+     "pass": 4
+    },
+    "DISK-CACHE-POLICY": {
+     "finding": 1,
+     "na": 0,
+     "pass": 4
+    },
+    "DISK-FILESYSTEM-MODE": {
+     "finding": 1,
+     "na": 0,
+     "pass": 4
+    },
+    "DRIVER-MIX": {
+     "finding": 4,
+     "na": 1,
+     "pass": 0
+    },
+    "DRIVER-NOT-WHQL": {
+     "finding": 2,
+     "na": 0,
+     "pass": 3
+    },
+    "DRIVER-OUTDATED": {
+     "finding": 2,
+     "na": 1,
+     "pass": 2
+    },
+    "EVICTION-STRATEGY-NONE": {
+     "finding": 1,
+     "na": 0,
+     "pass": 4
+    },
+    "HOST-BOND-DEGRADED": {
+     "finding": 1,
+     "na": 0,
+     "pass": 3
+    },
+    "HOST-CLOCKSOURCE": {
+     "finding": 0,
+     "na": 1,
+     "pass": 3
+    },
+    "HOST-CPU-MISMATCH": {
+     "finding": 3,
+     "na": 0,
+     "pass": 0
+    },
+    "HOST-CPU-OVERCOMMIT": {
+     "finding": 0,
+     "na": 0,
+     "pass": 4
+    },
+    "HOST-DISK-ERRORS": {
+     "finding": 1,
+     "na": 1,
+     "pass": 2
+    },
+    "HOST-DISK-SCHEDULER": {
+     "finding": 0,
+     "na": 1,
+     "pass": 3
+    },
+    "HOST-ISCSI-INITIATOR-DUP": {
+     "finding": 0,
+     "na": 1,
+     "pass": 3
+    },
+    "HOST-ISCSI-PATHS": {
+     "finding": 1,
+     "na": 1,
+     "pass": 2
+    },
+    "HOST-KERNEL-ERRORS": {
+     "finding": 1,
+     "na": 1,
+     "pass": 2
+    },
+    "HOST-LINK": {
+     "finding": 0,
+     "na": 0,
+     "pass": 4
+    },
+    "HOST-MEM-OVERCOMMIT": {
+     "finding": 1,
+     "na": 0,
+     "pass": 3
+    },
+    "HOST-MTU": {
+     "finding": 1,
+     "na": 0,
+     "pass": 3
+    },
+    "HOST-MULTIPATH-PROFILE": {
+     "finding": 1,
+     "na": 1,
+     "pass": 2
+    },
+    "HOST-NIC-ERRORS": {
+     "finding": 0,
+     "na": 0,
+     "pass": 4
+    },
+    "HOST-NTP": {
+     "finding": 1,
+     "na": 0,
+     "pass": 3
+    },
+    "HOST-NUMA-FIT": {
+     "finding": 1,
+     "na": 1,
+     "pass": 2
+    },
+    "HOST-POWER-PROFILE": {
+     "finding": 0,
+     "na": 0,
+     "pass": 4
+    },
+    "HOST-RESERVED-LOW": {
+     "finding": 4,
+     "na": 0,
+     "pass": 0
+    },
+    "HOST-SWAP": {
+     "finding": 1,
+     "na": 1,
+     "pass": 2
+    },
+    "HOST-THP-HUGEPAGES": {
+     "finding": 1,
+     "na": 1,
+     "pass": 2
+    },
+    "HOST-VENDOR-RULES-MISSING": {
+     "finding": 1,
+     "na": 1,
+     "pass": 2
+    },
+    "HOST-VERSION-SKEW": {
+     "finding": 1,
+     "na": 0,
+     "pass": 3
+    },
+    "HW-EMULATED-DISK": {
+     "finding": 1,
+     "na": 0,
+     "pass": 4
+    },
+    "HW-EMULATED-NIC": {
+     "finding": 1,
+     "na": 0,
+     "pass": 4
+    },
+    "INVTSC-WINDOWS": {
+     "finding": 1,
+     "na": 0,
+     "pass": 4
+    },
+    "LARGE-VM-PLACEMENT": {
+     "finding": 2,
+     "na": 0,
+     "pass": 3
+    },
+    "LONGHORN-DISK-PRESSURE": {
+     "finding": 0,
+     "na": 0,
+     "pass": 4
+    },
+    "LONGHORN-REDUNDANCY": {
+     "finding": 3,
+     "na": 0,
+     "pass": 3
+    },
+    "MET-CPU-THROTTLE": {
+     "finding": 0,
+     "na": 5,
+     "pass": 0
+    },
+    "MET-RX-DROPS": {
+     "finding": 0,
+     "na": 5,
+     "pass": 0
+    },
+    "MET-VCPU-DELAY": {
+     "finding": 0,
+     "na": 5,
+     "pass": 0
+    },
+    "MIGRATION-BANDWIDTH": {
+     "finding": 1,
+     "na": 0,
+     "pass": 0
+    },
+    "MIGRATION-FAILURE-HISTORY": {
+     "finding": 0,
+     "na": 1,
+     "pass": 4
+    },
+    "MIGRATION-NETWORK": {
+     "finding": 1,
+     "na": 0,
+     "pass": 0
+    },
+    "MIGRATION-SINGLE-STREAM": {
+     "finding": 2,
+     "na": 0,
+     "pass": 3
+    },
+    "NAD-CONTAINER-IF": {
+     "finding": 1,
+     "na": 0,
+     "pass": 0
+    },
+    "NET-MTU-CONSISTENCY": {
+     "finding": 1,
+     "na": 0,
+     "pass": 0
+    },
+    "NET-SINGLE-QUEUE": {
+     "finding": 2,
+     "na": 0,
+     "pass": 3
+    },
+    "NO-STORAGE-NETWORK": {
+     "finding": 1,
+     "na": 0,
+     "pass": 0
+    },
+    "NODE-HYGIENE": {
+     "finding": 1,
+     "na": 0,
+     "pass": 4
+    },
+    "NODE-OVERCOMMIT": {
+     "finding": 1,
+     "na": 0,
+     "pass": 3
+    },
+    "PANIC-DEVICE": {
+     "finding": 1,
+     "na": 0,
+     "pass": 4
+    },
+    "RUNSTRATEGY-HA-GAP": {
+     "finding": 1,
+     "na": 0,
+     "pass": 4
+    },
+    "SNAPSHOT-ACCUMULATION": {
+     "finding": 1,
+     "na": 0,
+     "pass": 4
+    },
+    "UPGRADE-MIGRATION-FAILURE-POLICY": {
+     "finding": 1,
+     "na": 0,
+     "pass": 0
+    },
+    "VM-MIGRATION-TARGETS": {
+     "finding": 2,
+     "na": 1,
+     "pass": 2
+    },
+    "VM-NOT-MIGRATABLE": {
+     "finding": 1,
+     "na": 0,
+     "pass": 4
+    },
+    "VM-RESTART-REQUIRED": {
+     "finding": 1,
+     "na": 0,
+     "pass": 4
+    },
+    "VMI-OUTDATED-LAUNCHER": {
+     "finding": 1,
+     "na": 0,
+     "pass": 4
+    },
+    "VMI-PAUSED-OR-ERROR": {
+     "finding": 1,
+     "na": 0,
+     "pass": 4
+    },
+    "WIN-CLOCK-UTC": {
+     "finding": 4,
+     "na": 0,
+     "pass": 1
+    },
+    "WIN-HYPERV": {
+     "finding": 3,
+     "na": 0,
+     "pass": 2
+    },
+    "WIN-LEFTOVER-DEVICES": {
+     "finding": 1,
+     "na": 0,
+     "pass": 4
+    },
+    "WIN-MEMORY-HOTPLUG-NO-DRIVER": {
+     "finding": 1,
+     "na": 2,
+     "pass": 2
+    },
+    "WIN-RESERVED-MEMORY": {
+     "finding": 1,
+     "na": 0,
+     "pass": 4
+    },
+    "WIN-SHUTDOWN-GRACE": {
+     "finding": 3,
+     "na": 0,
+     "pass": 2
+    },
+    "WIN-SQL-64LP-NUMA": {
+     "finding": 1,
+     "na": 0,
+     "pass": 4
+    },
+    "WIN-SQL-SOCKET-LIMIT": {
+     "finding": 2,
+     "na": 0,
+     "pass": 3
+    },
+    "WIN-TIMERS": {
+     "finding": 3,
+     "na": 0,
+     "pass": 2
+    },
+    "WIN-TPM-NOT-PERSISTENT": {
+     "finding": 1,
+     "na": 2,
+     "pass": 2
+    },
+    "WIN-VBS-NESTED": {
+     "finding": 1,
+     "na": 2,
+     "pass": 2
+    }
+   },
+   "errors": [],
+   "findings": [
+    {
+     "detail": "nic0=e1000",
+     "rule_id": "HW-EMULATED-NIC",
+     "severity": "critical",
+     "target": "demo/win-legacy"
+    },
+    {
+     "detail": "rootdisk=sata",
+     "rule_id": "HW-EMULATED-DISK",
+     "severity": "critical",
+     "target": "demo/win-legacy"
+    },
+    {
+     "detail": "missing: relaxed, vapic, spinlocks, vpindex, synic, synictimer, ipi, runtime, reset",
+     "rule_id": "WIN-HYPERV",
+     "severity": "warning",
+     "target": "demo/win-dc01"
+    },
+    {
+     "detail": "missing: relaxed, vapic, spinlocks, vpindex, synic, synictimer, ipi, runtime, reset",
+     "rule_id": "WIN-HYPERV",
+     "severity": "warning",
+     "target": "demo/win-modern"
+    },
+    {
+     "detail": "missing: relaxed, vapic, spinlocks, vpindex, synic, synictimer, ipi, runtime, reset",
+     "rule_id": "WIN-HYPERV",
+     "severity": "warning",
+     "target": "demo/win-sql"
+    },
+    {
+     "detail": "not as recommended: hpet, hyperv, pit, rtc",
+     "rule_id": "WIN-TIMERS",
+     "severity": "warning",
+     "target": "demo/win-dc01"
+    },
+    {
+     "detail": "not as recommended: hpet, hyperv, pit, rtc",
+     "rule_id": "WIN-TIMERS",
+     "severity": "warning",
+     "target": "demo/win-modern"
+    },
+    {
+     "detail": "not as recommended: hpet, hyperv, pit, rtc",
+     "rule_id": "WIN-TIMERS",
+     "severity": "warning",
+     "target": "demo/win-sql"
+    },
+    {
+     "detail": "clock.timezone is ignored by this virt-launcher image (no time zone data); the guest boots with a UTC clock",
+     "rule_id": "WIN-CLOCK-UTC",
+     "severity": "warning",
+     "target": "demo/win-dc01"
+    },
+    {
+     "detail": "guest time zone not reported; no finding if the guest uses UTC or sets RealTimeIsUniversal=1",
+     "rule_id": "WIN-CLOCK-UTC",
+     "severity": "warning",
+     "target": "demo/win-legacy"
+    },
+    {
+     "detail": "guest time zone not reported; no finding if the guest uses UTC or sets RealTimeIsUniversal=1",
+     "rule_id": "WIN-CLOCK-UTC",
+     "severity": "warning",
+     "target": "demo/win-modern"
+    },
+    {
+     "detail": "guest time zone not reported; no finding if the guest uses UTC or sets RealTimeIsUniversal=1",
+     "rule_id": "WIN-CLOCK-UTC",
+     "severity": "warning",
+     "target": "demo/win-sql"
+    },
+    {
+     "detail": "8 vCPU, one queue per NIC",
+     "rule_id": "NET-SINGLE-QUEUE",
+     "severity": "info",
+     "target": "demo/win-modern"
+    },
+    {
+     "detail": "72 vCPU, one queue per NIC",
+     "rule_id": "NET-SINGLE-QUEUE",
+     "severity": "info",
+     "target": "demo/win-sql"
+    },
+    {
+     "detail": "limit 16 = 16 vCPU",
+     "rule_id": "CPU-LIMIT-EQ-VCPU",
+     "severity": "info",
+     "target": "demo/linux-app"
+    },
+    {
+     "detail": "limit 2 = 2 vCPU",
+     "rule_id": "CPU-LIMIT-EQ-VCPU",
+     "severity": "info",
+     "target": "demo/win-dc01"
+    },
+    {
+     "detail": "limit 4 = 4 vCPU",
+     "rule_id": "CPU-LIMIT-EQ-VCPU",
+     "severity": "info",
+     "target": "demo/win-legacy"
+    },
+    {
+     "detail": "limit 8 = 8 vCPU",
+     "rule_id": "CPU-LIMIT-EQ-VCPU",
+     "severity": "info",
+     "target": "demo/win-modern"
+    },
+    {
+     "detail": "2 vCPU / 4 GiB",
+     "rule_id": "DC-SIZING",
+     "severity": "warning",
+     "target": "demo/win-dc01"
+    },
+    {
+     "detail": "guest agent not connected",
+     "rule_id": "AGENT-MISSING",
+     "severity": "warning",
+     "target": "demo/win-legacy"
+    },
+    {
+     "detail": "16 vCPU / 64 GiB without dedicated CPU placement",
+     "rule_id": "LARGE-VM-PLACEMENT",
+     "severity": "info",
+     "target": "demo/linux-app"
+    },
+    {
+     "detail": "72 vCPU / 8 GiB without dedicated CPU placement",
+     "rule_id": "LARGE-VM-PLACEMENT",
+     "severity": "info",
+     "target": "demo/win-sql"
+    },
+    {
+     "detail": "64 GiB with a CPU limit of 16: single-stream migration",
+     "rule_id": "MIGRATION-SINGLE-STREAM",
+     "severity": "info",
+     "target": "demo/linux-app"
+    },
+    {
+     "detail": "32 GiB with a CPU limit of 8: single-stream migration",
+     "rule_id": "MIGRATION-SINGLE-STREAM",
+     "severity": "info",
+     "target": "demo/win-modern"
+    },
+    {
+     "detail": "panicDevices: hyperv",
+     "rule_id": "PANIC-DEVICE",
+     "severity": "warning",
+     "target": "demo/win-modern"
+    },
+    {
+     "detail": "rootdisk cache=writeback, rootdisk errorPolicy=report",
+     "rule_id": "DISK-CACHE-POLICY",
+     "severity": "warning",
+     "target": "demo/win-modern"
+    },
+    {
+     "detail": "invtsc policy require",
+     "rule_id": "INVTSC-WINDOWS",
+     "severity": "warning",
+     "target": "demo/win-modern"
+    },
+    {
+     "detail": "Red Hat VirtIO Ethernet Adapter 100.94.104.24800",
+     "rule_id": "DRIVER-MIX",
+     "severity": "info",
+     "target": "demo/win-legacy"
+    },
+    {
+     "detail": "SUSE Block Driver for Windows: 2.6.0.20, 2.6.0.24",
+     "rule_id": "DRIVER-MIX",
+     "severity": "info",
+     "target": "fleet"
+    },
+    {
+     "detail": "SUSE Network Driver for Windows: 2.6.1.9, 2.6.1.10, 2.6.1.51",
+     "rule_id": "DRIVER-MIX",
+     "severity": "info",
+     "target": "fleet"
+    },
+    {
+     "detail": "SUSE Block Driver 2.6.0.20 < 2.6.0.24; SUSE Network Driver 2.6.1.9 < 2.6.1.51",
+     "rule_id": "DRIVER-OUTDATED",
+     "severity": "info",
+     "target": "demo/win-legacy"
+    },
+    {
+     "detail": "SUSE Network Driver 2.6.1.10 < 2.6.1.51",
+     "rule_id": "DRIVER-OUTDATED",
+     "severity": "info",
+     "target": "demo/win-sql"
+    },
+    {
+     "detail": "SUSE Block Driver for Windows 2.6.0.20: vendor:SUSE LLC; SUSE Network Driver for Windows 2.6.1.9: vendor:SUSE LLC",
+     "rule_id": "DRIVER-NOT-WHQL",
+     "severity": "info",
+     "target": "demo/win-legacy"
+    },
+    {
+     "detail": "SUSE Block Driver for Windows 2.6.0.24: attestation; SUSE Bus/Balloon Driver for Windows 2.6.0.14: attestation; SUSE Network Driver for Windows 2.6.1.51: attestation",
+     "rule_id": "DRIVER-NOT-WHQL",
+     "severity": "info",
+     "target": "demo/win-modern"
+    },
+    {
+     "detail": "bridge network without disableContainerInterface",
+     "rule_id": "NAD-CONTAINER-IF",
+     "severity": "warning",
+     "target": "demo/vlan10"
+    },
+    {
+     "detail": "bandwidthPerMigration='0': QEMU applies its default cap",
+     "rule_id": "MIGRATION-BANDWIDTH",
+     "severity": "info",
+     "target": "kubevirt"
+    },
+    {
+     "detail": "18 vCPU on 16 threads (1.1x), 68 GiB guest memory on 64 GiB (106%)",
+     "rule_id": "NODE-OVERCOMMIT",
+     "severity": "info",
+     "target": "node-a"
+    },
+    {
+     "detail": "Windows Server 2025 Standard, CPU model host-model exposes virtualization extensions",
+     "rule_id": "WIN-VBS-NESTED",
+     "severity": "warning",
+     "target": "demo/win-modern"
+    },
+    {
+     "detail": "domain controller",
+     "rule_id": "DC-RESTORE-ROLLBACK",
+     "severity": "info",
+     "target": "demo/win-dc01"
+    },
+    {
+     "detail": "180 s (KubeVirt default); default-vm-termination-grace-period-seconds=120",
+     "rule_id": "WIN-SHUTDOWN-GRACE",
+     "severity": "warning",
+     "target": "demo/win-dc01"
+    },
+    {
+     "detail": "180 s (KubeVirt default); default-vm-termination-grace-period-seconds=120",
+     "rule_id": "WIN-SHUTDOWN-GRACE",
+     "severity": "warning",
+     "target": "demo/win-legacy"
+    },
+    {
+     "detail": "120 s (VM spec); default-vm-termination-grace-period-seconds=120",
+     "rule_id": "WIN-SHUTDOWN-GRACE",
+     "severity": "warning",
+     "target": "demo/win-modern"
+    },
+    {
+     "detail": "32 GiB guest memory, 100 MiB reserved",
+     "rule_id": "WIN-RESERVED-MEMORY",
+     "severity": "warning",
+     "target": "demo/win-modern"
+    },
+    {
+     "detail": "vm-migration-network is empty: migrations share the management network",
+     "rule_id": "MIGRATION-NETWORK",
+     "severity": "info",
+     "target": "settings"
+    },
+    {
+     "detail": "DisksNotLiveMigratable: cannot migrate VMI: PVC rootdisk is not shared, live migration requires that all PVCs must be shared (using ReadWriteMany access mode)",
+     "rule_id": "VM-NOT-MIGRATABLE",
+     "severity": "critical",
+     "target": "demo/win-legacy"
+    },
+    {
+     "detail": "no other node can host it (constraints: cpu-model-migration.node.kubevirt.io/Skylake-Server, kubernetes.io/hostname)",
+     "rule_id": "VM-MIGRATION-TARGETS",
+     "severity": "critical",
+     "target": "demo/linux-app"
+    },
+    {
+     "detail": "only one other node can host it: node-c (constraints: cpu-model.node.kubevirt.io/Cascadelake-Server)",
+     "rule_id": "VM-MIGRATION-TARGETS",
+     "severity": "warning",
+     "target": "demo/win-dc01"
+    },
+    {
+     "detail": "host-model on nodes with different host CPU models: Cascadelake-Server, Skylake-Server",
+     "rule_id": "CPU-MODEL-NOT-PORTABLE",
+     "severity": "critical",
+     "target": "demo/linux-app"
+    },
+    {
+     "detail": "CPU model Cascadelake-Server not supported on: node-a, node-b",
+     "rule_id": "CPU-MODEL-NOT-PORTABLE",
+     "severity": "critical",
+     "target": "demo/win-dc01"
+    },
+    {
+     "detail": "host-model on nodes with different host CPU models: Cascadelake-Server, Skylake-Server",
+     "rule_id": "CPU-MODEL-NOT-PORTABLE",
+     "severity": "critical",
+     "target": "demo/win-legacy"
+    },
+    {
+     "detail": "host-model on nodes with different host CPU models: Cascadelake-Server, Skylake-Server",
+     "rule_id": "CPU-MODEL-NOT-PORTABLE",
+     "severity": "critical",
+     "target": "demo/win-modern"
+    },
+    {
+     "detail": "host-model on nodes with different host CPU models: Cascadelake-Server, Skylake-Server",
+     "rule_id": "CPU-MODEL-NOT-PORTABLE",
+     "severity": "critical",
+     "target": "demo/win-sql"
+    },
+    {
+     "detail": "evictionStrategy None (cluster default): the VM is shut down during node maintenance",
+     "rule_id": "EVICTION-STRATEGY-NONE",
+     "severity": "warning",
+     "target": "demo/win-legacy"
+    },
+    {
+     "detail": "if this node fails: memory 68 GiB of VMs, 44 GiB free on the other nodes",
+     "rule_id": "CLUSTER-N1-HEADROOM",
+     "severity": "warning",
+     "target": "node-a"
+    },
+    {
+     "detail": "paused: PausedIOError",
+     "rule_id": "VMI-PAUSED-OR-ERROR",
+     "severity": "critical",
+     "target": "demo/win-legacy"
+    },
+    {
+     "detail": "restoreVM is false: VMs stopped by the upgrade are not restarted; 1 running VM(s) cannot live migrate and will be stopped",
+     "rule_id": "UPGRADE-MIGRATION-FAILURE-POLICY",
+     "severity": "warning",
+     "target": "settings/upgrade-config"
+    },
+    {
+     "detail": "runs an outdated virt-launcher (QEMU/libvirt) image",
+     "rule_id": "VMI-OUTDATED-LAUNCHER",
+     "severity": "warning",
+     "target": "demo/linux-app"
+    },
+    {
+     "detail": "RestartRequired=True: spec changes wait for a restart",
+     "rule_id": "VM-RESTART-REQUIRED",
+     "severity": "info",
+     "target": "demo/win-dc01"
+    },
+    {
+     "detail": "memory hot-added: 32 GiB at boot, 40 GiB now (no VMDP virtio-mem driver)",
+     "rule_id": "WIN-MEMORY-HOTPLUG-NO-DRIVER",
+     "severity": "critical",
+     "target": "demo/win-modern"
+    },
+    {
+     "detail": "2 sockets (CPU hotplug adds sockets): prefer cores",
+     "rule_id": "WIN-SQL-SOCKET-LIMIT",
+     "severity": "info",
+     "target": "demo/win-legacy"
+    },
+    {
+     "detail": "6 sockets: SQL Server Standard uses at most 4",
+     "rule_id": "WIN-SQL-SOCKET-LIMIT",
+     "severity": "warning",
+     "target": "demo/win-sql"
+    },
+    {
+     "detail": "72 vCPU in one NUMA node",
+     "rule_id": "WIN-SQL-64LP-NUMA",
+     "severity": "critical",
+     "target": "demo/win-sql"
+    },
+    {
+     "detail": "no TPM",
+     "rule_id": "WIN-TPM-NOT-PERSISTENT",
+     "severity": "info",
+     "target": "demo/win-modern"
+    },
+    {
+     "detail": "CD-ROM install on volume win-sql-install-iso, CD-ROM vmdp from a container image",
+     "rule_id": "WIN-LEFTOVER-DEVICES",
+     "severity": "info",
+     "target": "demo/win-sql"
+    },
+    {
+     "detail": "no ready backup in the last 7 days (last: 2026-01-04T02:00:00Z)",
+     "rule_id": "BACKUP-COVERAGE",
+     "severity": "warning",
+     "target": "demo/win-dc01"
+    },
+    {
+     "detail": "no ready backup in the last 7 days (last: none)",
+     "rule_id": "BACKUP-COVERAGE",
+     "severity": "warning",
+     "target": "demo/win-modern"
+    },
+    {
+     "detail": "2 VM(s) have disks outside Longhorn (csi.vendor.example): VM backups do not copy them to the backup target, an external backup is needed",
+     "rule_id": "BACKUP-COVERAGE",
+     "severity": "info",
+     "target": "fleet/external-storage"
+    },
+    {
+     "detail": "no entry for csi.vendor.example: VM snapshots and backups of these disks fail",
+     "rule_id": "BACKUP-COVERAGE",
+     "severity": "warning",
+     "target": "settings/csi-driver-config"
+    },
+    {
+     "detail": "1 older than 30 days (oldest 2026-01-02T08:00:00Z)",
+     "rule_id": "SNAPSHOT-ACCUMULATION",
+     "severity": "info",
+     "target": "demo/win-dc01"
+    },
+    {
+     "detail": "rootdisk is degraded",
+     "rule_id": "LONGHORN-REDUNDANCY",
+     "severity": "warning",
+     "target": "demo/win-dc01"
+    },
+    {
+     "detail": "rootdisk has a single replica (root disk)",
+     "rule_id": "LONGHORN-REDUNDANCY",
+     "severity": "critical",
+     "target": "demo/win-modern"
+    },
+    {
+     "detail": "true: replicas of a volume may share a node",
+     "rule_id": "LONGHORN-REDUNDANCY",
+     "severity": "warning",
+     "target": "longhorn/replica-soft-anti-affinity"
+    },
+    {
+     "detail": "storage-network is empty: Longhorn replication shares the management network",
+     "rule_id": "NO-STORAGE-NETWORK",
+     "severity": "warning",
+     "target": "settings/storage-network"
+    },
+    {
+     "detail": "Filesystem volume mode: data",
+     "rule_id": "DISK-FILESYSTEM-MODE",
+     "severity": "info",
+     "target": "demo/win-sql"
+    },
+    {
+     "detail": "VLAN configs set different MTUs: 1500, 9000",
+     "rule_id": "NET-MTU-CONSISTENCY",
+     "severity": "warning",
+     "target": "clusternetwork/vmnet"
+    },
+    {
+     "detail": "runStrategy Manual: not restarted after a node failure or a crash",
+     "rule_id": "RUNSTRATEGY-HA-GAP",
+     "severity": "info",
+     "target": "demo/win-legacy"
+    },
+    {
+     "detail": "disabled: RKE2 certificates must be rotated by hand before they expire",
+     "rule_id": "CLUSTER-RESILIENCE-SETTINGS",
+     "severity": "info",
+     "target": "settings/auto-rotate-rke2-certs"
+    },
+    {
+     "detail": "no NTP server: guest clocks are set from the host after each migration",
+     "rule_id": "CLUSTER-RESILIENCE-SETTINGS",
+     "severity": "warning",
+     "target": "settings/ntp-servers"
+    },
+    {
+     "detail": "cordoned, maintenance completed; obsolete host CPU model Broadwell-noTSX: host-model VMs cannot be scheduled here",
+     "rule_id": "NODE-HYGIENE",
+     "severity": "info",
+     "target": "node-d"
+    },
+    {
+     "detail": "68 GiB guest memory of running VMs on 62 GiB allocatable (110%), 64 GiB physical",
+     "rule_id": "HOST-MEM-OVERCOMMIT",
+     "severity": "warning",
+     "target": "node-a"
+    },
+    {
+     "detail": "2.0 GiB of 64 GiB kept from pods (capacity - allocatable), below 5.5 GiB (tiered: 25 % of the first 4 GiB, 20 % of the next 4 GiB, 10 % of the next 8 GiB, 6 % of the next 112 GiB, 2 % above)",
+     "rule_id": "HOST-RESERVED-LOW",
+     "severity": "warning",
+     "target": "node-a"
+    },
+    {
+     "detail": "2.0 GiB of 64 GiB kept from pods (capacity - allocatable), below 5.5 GiB (tiered: 25 % of the first 4 GiB, 20 % of the next 4 GiB, 10 % of the next 8 GiB, 6 % of the next 112 GiB, 2 % above)",
+     "rule_id": "HOST-RESERVED-LOW",
+     "severity": "warning",
+     "target": "node-b"
+    },
+    {
+     "detail": "2.0 GiB of 32 GiB kept from pods (capacity - allocatable), below 3.6 GiB (tiered: 25 % of the first 4 GiB, 20 % of the next 4 GiB, 10 % of the next 8 GiB, 6 % of the next 112 GiB, 2 % above)",
+     "rule_id": "HOST-RESERVED-LOW",
+     "severity": "warning",
+     "target": "node-c"
+    },
+    {
+     "detail": "2.0 GiB of 64 GiB kept from pods (capacity - allocatable), below 5.5 GiB (tiered: 25 % of the first 4 GiB, 20 % of the next 4 GiB, 10 % of the next 8 GiB, 6 % of the next 112 GiB, 2 % above)",
+     "rule_id": "HOST-RESERVED-LOW",
+     "severity": "warning",
+     "target": "node-d"
+    },
+    {
+     "detail": "1 running VM(s) larger than one NUMA node (8 threads, 32 GiB): demo/linux-app (16 vCPU, 64 GiB)",
+     "rule_id": "HOST-NUMA-FIT",
+     "severity": "warning",
+     "target": "node-a"
+    },
+    {
+     "detail": "sessions per target: iqn.2010-06.com.purestorage:flasharray.demo0001: 3 (other nodes up to 4)",
+     "rule_id": "HOST-ISCSI-PATHS",
+     "severity": "warning",
+     "target": "node-a"
+    },
+    {
+     "detail": "Pure Storage / Everpure FlashArray (SCSI) device section differs from the vendor values: no_path_retry queue (vendor: 0 or fail) | multipath.conf differs from 2 other node(s)",
+     "rule_id": "HOST-MULTIPATH-PROFILE",
+     "severity": "warning",
+     "target": "node-c"
+    },
+    {
+     "detail": "missing 91-vendor-udev.yaml (udev), on 2 of 3 nodes",
+     "rule_id": "HOST-VENDOR-RULES-MISSING",
+     "severity": "warning",
+     "target": "node-c"
+    },
+    {
+     "detail": "1 I/O error line(s) on sdb (1) from 2026-11-22 to 2026-11-22",
+     "rule_id": "HOST-DISK-ERRORS",
+     "severity": "info",
+     "target": "node-c"
+    },
+    {
+     "detail": "eth1 MTU 1500, 3 other node(s) 9000; vmnet-br MTU 1500, 3 other node(s) 9000",
+     "rule_id": "HOST-MTU",
+     "severity": "warning",
+     "target": "node-c"
+    },
+    {
+     "detail": "mgmt-bo: 1 of 2 members active",
+     "rule_id": "HOST-BOND-DEGRADED",
+     "severity": "warning",
+     "target": "node-a"
+    },
+    {
+     "detail": "CPU model(s) used by VMs not offered here: Cascadelake-Server",
+     "rule_id": "HOST-CPU-MISMATCH",
+     "severity": "critical",
+     "target": "node-a"
+    },
+    {
+     "detail": "CPU model(s) used by VMs not offered here: Cascadelake-Server",
+     "rule_id": "HOST-CPU-MISMATCH",
+     "severity": "critical",
+     "target": "node-b"
+    },
+    {
+     "detail": "CPU Cascadelake-Server, 2 other node(s) Skylake-Server",
+     "rule_id": "HOST-CPU-MISMATCH",
+     "severity": "warning",
+     "target": "node-c"
+    },
+    {
+     "detail": "kernel 6.4.0-1-default, 3 other node(s) 6.12.0-1-default; OS image Harvester v1.7.0, 3 other node(s) Harvester v1.8.2",
+     "rule_id": "HOST-VERSION-SKEW",
+     "severity": "info",
+     "target": "node-d"
+    },
+    {
+     "detail": "512 huge pages (1.0 GiB) reserved and none in use; THP always",
+     "rule_id": "HOST-THP-HUGEPAGES",
+     "severity": "info",
+     "target": "node-c"
+    },
+    {
+     "detail": "4.0 GiB of swap",
+     "rule_id": "HOST-SWAP",
+     "severity": "warning",
+     "target": "node-b"
+    },
+    {
+     "detail": "1 soft lockup line(s), last 2026-11-20; 1 memory cgroup OOM kill line(s), last 2026-11-21 (kernel log 2026-11-07 to 2026-11-21)",
+     "rule_id": "HOST-KERNEL-ERRORS",
+     "severity": "warning",
+     "target": "node-b"
+    },
+    {
+     "detail": "clock not synchronised; the ntp-servers setting is empty (see CLUSTER-RESILIENCE-SETTINGS)",
+     "rule_id": "HOST-NTP",
+     "severity": "warning",
+     "target": "node-d"
+    }
+   ],
+   "harvester_version": "v1.8.2",
+   "name": "hostlab",
+   "source": "bundle",
+   "vms": [
+    {
+     "agent_connected": true,
+     "anti_affinity": false,
+     "backups": [],
+     "clock_timezone": "",
+     "cores": 16,
+     "cpu_features": [],
+     "cpu_limit": 16.0,
+     "cpu_model": "",
+     "cpu_request": null,
+     "dc_candidate": false,
+     "dedicated_cpu": false,
+     "disks": [
+      {
+       "boot_order": null,
+       "bus": "virtio",
+       "cache": "",
+       "claim": "linux-app-root",
+       "error_policy": "",
+       "kind": "disk",
+       "name": "rootdisk",
+       "provisioner": "csi.vendor.example",
+       "replicas": null,
+       "robustness": null,
+       "source": "persistentVolumeClaim",
+       "storage_class": "ext-csi",
+       "volume_mode": "Block"
+      }
+     ],
+     "drivers": [],
+     "drivers_reason": "bundle mode (no guest agent query)",
+     "eviction_strategy": "LiveMigrateIfPossible",
+     "failed_migration_timestamps": [
+      "",
+      ""
+     ],
+     "failed_migrations": 2,
+     "firmware": "bios",
+     "guest_timezone_offset_seconds": null,
+     "guest_timezone_zone": "",
+     "hot_memory_change": false,
+     "hyperv": [],
+     "inputs": [],
+     "io_threads_policy": "",
+     "is_dc": false,
+     "last_migration_failure": "migration timed out: not converging",
+     "last_migration_failure_time": "",
+     "launcher_affinity": [],
+     "launcher_image": "",
+     "launcher_node_selector": {
+      "kubernetes.io/hostname": "node-a",
+      "kubevirt.io/schedulable": "true"
+     },
+     "live_migratable": true,
+     "machine_type": "",
+     "memory_at_boot_gib": null,
+     "memory_current_gib": null,
+     "memory_gib": 64.0,
+     "memory_max_guest_gib": null,
+     "memory_requested_gib": null,
+     "metrics": {},
+     "multiqueue": true,
+     "name": "linux-app",
+     "namespace": "demo",
+     "nics": [
+      {
+       "mac": "",
+       "model": "virtio",
+       "name": "nic0",
+       "network": "demo/vlan10"
+      }
+     ],
+     "node": "node-a",
+     "not_migratable_reason": "",
+     "numa": false,
+     "os_family": "linux",
+     "os_kernel_release": "",
+     "os_name": "SUSE Linux Enterprise Server 15 SP7",
+     "os_version_id": "",
+     "outdated_launcher": true,
+     "panic_devices": [],
+     "paused_reason": "",
+     "printable_status": "Running",
+     "qos_class": "Burstable",
+     "reserved_memory_gib": 1.0,
+     "restart_required": false,
+     "run_strategy": "RerunOnFailure",
+     "running": true,
+     "running_field": null,
+     "secure_boot": false,
+     "sockets": 1,
+     "termination_grace_seconds": null,
+     "threads": 1,
+     "timers": {},
+     "tpm": "",
+     "vcpu": 16,
+     "vmi_termination_grace_seconds": null,
+     "vmware_origin": false
+    },
+    {
+     "agent_connected": true,
+     "anti_affinity": false,
+     "backups": [
+      {
+       "created": "2026-01-04T02:00:00Z",
+       "name": "win-dc01-weekly",
+       "ready": true,
+       "type": "backup"
+      },
+      {
+       "created": "2026-01-02T08:00:00Z",
+       "name": "win-dc01-before-update",
+       "ready": true,
+       "type": "snapshot"
+      }
+     ],
+     "clock_timezone": "Europe/Berlin",
+     "cores": 2,
+     "cpu_features": [],
+     "cpu_limit": 2.0,
+     "cpu_model": "Cascadelake-Server",
+     "cpu_request": 0.125,
+     "dc_candidate": true,
+     "dedicated_cpu": false,
+     "disks": [
+      {
+       "boot_order": 1,
+       "bus": "virtio",
+       "cache": "",
+       "claim": "win-dc01-root",
+       "error_policy": "",
+       "kind": "disk",
+       "name": "rootdisk",
+       "provisioner": "driver.longhorn.io",
+       "replicas": 3,
+       "robustness": "degraded",
+       "source": "persistentVolumeClaim",
+       "storage_class": "harvester-longhorn",
+       "volume_mode": "Block"
+      }
+     ],
+     "drivers": [
+      {
+       "date": "2026-10-19",
+       "device_id": 4162,
+       "name": "SUSE Block Driver for Windows",
+       "signature": "whql",
+       "source": "csv",
+       "vendor_id": 6900,
+       "version": "2.6.0.24"
+      },
+      {
+       "date": "2026-10-19",
+       "device_id": 4161,
+       "name": "SUSE Network Driver for Windows",
+       "signature": "whql",
+       "source": "csv",
+       "vendor_id": 6900,
+       "version": "2.6.1.51"
+      },
+      {
+       "date": "2026-10-19",
+       "device_id": 4165,
+       "name": "SUSE Bus/Balloon Driver for Windows",
+       "signature": "whql",
+       "source": "csv",
+       "vendor_id": 6900,
+       "version": "2.6.0.14"
+      },
+      {
+       "date": "2026-10-19",
+       "device_id": 4163,
+       "name": "SUSE Serial Driver for Windows",
+       "signature": "whql",
+       "source": "csv",
+       "vendor_id": 6900,
+       "version": "1.0.1.14"
+      }
+     ],
+     "drivers_reason": "",
+     "eviction_strategy": "LiveMigrateIfPossible",
+     "failed_migration_timestamps": [],
+     "failed_migrations": 0,
+     "firmware": "bios",
+     "guest_timezone_offset_seconds": null,
+     "guest_timezone_zone": "",
+     "hot_memory_change": false,
+     "hyperv": [],
+     "inputs": [],
+     "io_threads_policy": "",
+     "is_dc": true,
+     "last_migration_failure": "",
+     "last_migration_failure_time": "",
+     "launcher_affinity": [],
+     "launcher_image": "registry.suse.com/suse/sles/16.0/virt-launcher:1.8.4-11.23",
+     "launcher_node_selector": {
+      "cpu-model.node.kubevirt.io/Cascadelake-Server": "true",
+      "kubevirt.io/schedulable": "true"
+     },
+     "live_migratable": true,
+     "machine_type": "",
+     "memory_at_boot_gib": 4.0,
+     "memory_current_gib": 4.0,
+     "memory_gib": 4.0,
+     "memory_max_guest_gib": 16.0,
+     "memory_requested_gib": 4.0,
+     "metrics": {},
+     "multiqueue": false,
+     "name": "win-dc01",
+     "namespace": "demo",
+     "nics": [
+      {
+       "mac": "52:54:00:00:00:01",
+       "model": "virtio",
+       "name": "nic0",
+       "network": "demo/vlan10"
+      }
+     ],
+     "node": "node-a",
+     "not_migratable_reason": "",
+     "numa": false,
+     "os_family": "windows",
+     "os_kernel_release": "",
+     "os_name": "Windows Server 2022 Standard",
+     "os_version_id": "",
+     "outdated_launcher": false,
+     "panic_devices": [],
+     "paused_reason": "",
+     "printable_status": "Running",
+     "qos_class": "Burstable",
+     "reserved_memory_gib": 1.0,
+     "restart_required": true,
+     "run_strategy": "RerunOnFailure",
+     "running": true,
+     "running_field": null,
+     "secure_boot": false,
+     "sockets": 1,
+     "termination_grace_seconds": null,
+     "threads": 1,
+     "timers": {},
+     "tpm": "",
+     "vcpu": 2,
+     "vmi_termination_grace_seconds": null,
+     "vmware_origin": false
+    },
+    {
+     "agent_connected": false,
+     "anti_affinity": false,
+     "backups": [],
+     "clock_timezone": "",
+     "cores": 2,
+     "cpu_features": [],
+     "cpu_limit": 4.0,
+     "cpu_model": "",
+     "cpu_request": null,
+     "dc_candidate": false,
+     "dedicated_cpu": false,
+     "disks": [
+      {
+       "boot_order": null,
+       "bus": "sata",
+       "cache": "",
+       "claim": "",
+       "error_policy": "",
+       "kind": "disk",
+       "name": "rootdisk",
+       "provisioner": null,
+       "replicas": null,
+       "robustness": null,
+       "source": "",
+       "storage_class": null,
+       "volume_mode": null
+      },
+      {
+       "boot_order": null,
+       "bus": "sata",
+       "cache": "",
+       "claim": "",
+       "error_policy": "",
+       "kind": "cdrom",
+       "name": "cd",
+       "provisioner": null,
+       "replicas": null,
+       "robustness": null,
+       "source": "",
+       "storage_class": null,
+       "volume_mode": null
+      }
+     ],
+     "drivers": [
+      {
+       "date": "2025-11-04",
+       "device_id": 4097,
+       "name": "SUSE Block Driver for Windows",
+       "signature": "vendor:SUSE LLC",
+       "source": "csv",
+       "vendor_id": 6900,
+       "version": "2.6.0.20"
+      },
+      {
+       "date": "2025-11-04",
+       "device_id": 4096,
+       "name": "SUSE Network Driver for Windows",
+       "signature": "vendor:SUSE LLC",
+       "source": "csv",
+       "vendor_id": 6900,
+       "version": "2.6.1.9"
+      },
+      {
+       "date": "2024-01-10",
+       "device_id": 4096,
+       "name": "Red Hat VirtIO Ethernet Adapter",
+       "signature": "attestation",
+       "source": "csv",
+       "vendor_id": 6900,
+       "version": "100.94.104.24800"
+      }
+     ],
+     "drivers_reason": "",
+     "eviction_strategy": "",
+     "failed_migration_timestamps": [],
+     "failed_migrations": 0,
+     "firmware": "bios",
+     "guest_timezone_offset_seconds": null,
+     "guest_timezone_zone": "",
+     "hot_memory_change": false,
+     "hyperv": [
+      "ipi",
+      "relaxed",
+      "reset",
+      "runtime",
+      "spinlocks",
+      "synic",
+      "synictimer",
+      "vapic",
+      "vpindex"
+     ],
+     "inputs": [],
+     "io_threads_policy": "",
+     "is_dc": false,
+     "last_migration_failure": "",
+     "last_migration_failure_time": "",
+     "launcher_affinity": null,
+     "launcher_image": "",
+     "launcher_node_selector": null,
+     "live_migratable": false,
+     "machine_type": "",
+     "memory_at_boot_gib": null,
+     "memory_current_gib": null,
+     "memory_gib": 16.0,
+     "memory_max_guest_gib": null,
+     "memory_requested_gib": null,
+     "metrics": {},
+     "multiqueue": false,
+     "name": "win-legacy",
+     "namespace": "demo",
+     "nics": [
+      {
+       "mac": "00:50:56:00:00:02",
+       "model": "e1000",
+       "name": "nic0",
+       "network": "demo/vlan10"
+      }
+     ],
+     "node": "node-b",
+     "not_migratable_reason": "DisksNotLiveMigratable: cannot migrate VMI: PVC rootdisk is not shared, live migration requires that all PVCs must be shared (using ReadWriteMany access mode)",
+     "numa": false,
+     "os_family": "windows",
+     "os_kernel_release": "",
+     "os_name": "",
+     "os_version_id": "",
+     "outdated_launcher": false,
+     "panic_devices": [],
+     "paused_reason": "PausedIOError",
+     "printable_status": "Paused",
+     "qos_class": "Burstable",
+     "reserved_memory_gib": 1.0,
+     "restart_required": false,
+     "run_strategy": "Manual",
+     "running": true,
+     "running_field": null,
+     "secure_boot": false,
+     "sockets": 2,
+     "termination_grace_seconds": null,
+     "threads": 1,
+     "timers": {
+      "hpet": {
+       "present": false
+      },
+      "hyperv": {},
+      "pit": {
+       "tickPolicy": "delay"
+      },
+      "rtc": {
+       "tickPolicy": "catchup"
+      }
+     },
+     "tpm": "",
+     "vcpu": 4,
+     "vmi_termination_grace_seconds": null,
+     "vmware_origin": true
+    },
+    {
+     "agent_connected": true,
+     "anti_affinity": false,
+     "backups": [],
+     "clock_timezone": "",
+     "cores": 8,
+     "cpu_features": [
+      {
+       "name": "invtsc",
+       "policy": "require"
+      }
+     ],
+     "cpu_limit": 8.0,
+     "cpu_model": "",
+     "cpu_request": null,
+     "dc_candidate": false,
+     "dedicated_cpu": false,
+     "disks": [
+      {
+       "boot_order": 1,
+       "bus": "virtio",
+       "cache": "writeback",
+       "claim": "win-modern-root",
+       "error_policy": "report",
+       "kind": "disk",
+       "name": "rootdisk",
+       "provisioner": "driver.longhorn.io",
+       "replicas": 1,
+       "robustness": "healthy",
+       "source": "persistentVolumeClaim",
+       "storage_class": "lh-single",
+       "volume_mode": "Block"
+      }
+     ],
+     "drivers": [
+      {
+       "date": "2026-10-19",
+       "device_id": 4162,
+       "name": "SUSE Block Driver for Windows",
+       "signature": "attestation",
+       "source": "csv",
+       "vendor_id": 6900,
+       "version": "2.6.0.24"
+      },
+      {
+       "date": "2026-10-19",
+       "device_id": 4161,
+       "name": "SUSE Network Driver for Windows",
+       "signature": "attestation",
+       "source": "csv",
+       "vendor_id": 6900,
+       "version": "2.6.1.51"
+      },
+      {
+       "date": "2026-10-19",
+       "device_id": 4165,
+       "name": "SUSE Bus/Balloon Driver for Windows",
+       "signature": "attestation",
+       "source": "csv",
+       "vendor_id": 6900,
+       "version": "2.6.0.14"
+      }
+     ],
+     "drivers_reason": "",
+     "eviction_strategy": "LiveMigrateIfPossible",
+     "failed_migration_timestamps": [],
+     "failed_migrations": 0,
+     "firmware": "efi",
+     "guest_timezone_offset_seconds": null,
+     "guest_timezone_zone": "",
+     "hot_memory_change": false,
+     "hyperv": [],
+     "inputs": [],
+     "io_threads_policy": "",
+     "is_dc": false,
+     "last_migration_failure": "",
+     "last_migration_failure_time": "",
+     "launcher_affinity": [
+      [
+       {
+        "key": "node-labeller.kubevirt.io/obsolete-host-model",
+        "operator": "DoesNotExist",
+        "values": []
+       }
+      ]
+     ],
+     "launcher_image": "",
+     "launcher_node_selector": {
+      "kubevirt.io/schedulable": "true"
+     },
+     "live_migratable": true,
+     "machine_type": "",
+     "memory_at_boot_gib": 32.0,
+     "memory_current_gib": 40.0,
+     "memory_gib": 32.0,
+     "memory_max_guest_gib": 128.0,
+     "memory_requested_gib": 40.0,
+     "metrics": {},
+     "multiqueue": false,
+     "name": "win-modern",
+     "namespace": "demo",
+     "nics": [
+      {
+       "mac": "52:54:00:00:00:04",
+       "model": "virtio",
+       "name": "nic0",
+       "network": "demo/vlan10"
+      }
+     ],
+     "node": "node-b",
+     "not_migratable_reason": "",
+     "numa": false,
+     "os_family": "windows",
+     "os_kernel_release": "26100",
+     "os_name": "Windows Server 2025 Standard",
+     "os_version_id": "2022",
+     "outdated_launcher": false,
+     "panic_devices": [
+      "hyperv"
+     ],
+     "paused_reason": "",
+     "printable_status": "Running",
+     "qos_class": "Burstable",
+     "reserved_memory_gib": 0.09765625,
+     "restart_required": false,
+     "run_strategy": "RerunOnFailure",
+     "running": true,
+     "running_field": null,
+     "secure_boot": true,
+     "sockets": 1,
+     "termination_grace_seconds": 120,
+     "threads": 1,
+     "timers": {},
+     "tpm": "",
+     "vcpu": 8,
+     "vmi_termination_grace_seconds": null,
+     "vmware_origin": false
+    },
+    {
+     "agent_connected": null,
+     "anti_affinity": false,
+     "backups": [],
+     "clock_timezone": "",
+     "cores": 12,
+     "cpu_features": [],
+     "cpu_limit": null,
+     "cpu_model": "",
+     "cpu_request": null,
+     "dc_candidate": false,
+     "dedicated_cpu": false,
+     "disks": [
+      {
+       "boot_order": 1,
+       "bus": "virtio",
+       "cache": "",
+       "claim": "win-sql-root",
+       "error_policy": "",
+       "kind": "disk",
+       "name": "rootdisk",
+       "provisioner": "csi.vendor.example",
+       "replicas": null,
+       "robustness": null,
+       "source": "persistentVolumeClaim",
+       "storage_class": "ext-csi",
+       "volume_mode": "Block"
+      },
+      {
+       "boot_order": null,
+       "bus": "virtio",
+       "cache": "",
+       "claim": "win-sql-data",
+       "error_policy": "",
+       "kind": "disk",
+       "name": "data",
+       "provisioner": "csi.vendor.example",
+       "replicas": null,
+       "robustness": null,
+       "source": "persistentVolumeClaim",
+       "storage_class": "ext-csi",
+       "volume_mode": "Filesystem"
+      },
+      {
+       "boot_order": null,
+       "bus": "sata",
+       "cache": "",
+       "claim": "win-sql-install-iso",
+       "error_policy": "",
+       "kind": "cdrom",
+       "name": "install",
+       "provisioner": "driver.longhorn.io",
+       "replicas": 3,
+       "robustness": null,
+       "source": "persistentVolumeClaim",
+       "storage_class": "harvester-longhorn",
+       "volume_mode": "Block"
+      },
+      {
+       "boot_order": null,
+       "bus": "sata",
+       "cache": "",
+       "claim": "",
+       "error_policy": "",
+       "kind": "cdrom",
+       "name": "vmdp",
+       "provisioner": null,
+       "replicas": null,
+       "robustness": null,
+       "source": "containerDisk",
+       "storage_class": null,
+       "volume_mode": null
+      }
+     ],
+     "drivers": [
+      {
+       "date": "2026-10-19",
+       "device_id": 4162,
+       "name": "SUSE Block Driver for Windows",
+       "signature": "whql",
+       "source": "csv",
+       "vendor_id": 6900,
+       "version": "2.6.0.24"
+      },
+      {
+       "date": "2026-03-02",
+       "device_id": 4161,
+       "name": "SUSE Network Driver for Windows",
+       "signature": "",
+       "source": "csv",
+       "vendor_id": 6900,
+       "version": "2.6.1.10"
+      }
+     ],
+     "drivers_reason": "",
+     "eviction_strategy": "LiveMigrateIfPossible",
+     "failed_migration_timestamps": [],
+     "failed_migrations": 0,
+     "firmware": "bios",
+     "guest_timezone_offset_seconds": null,
+     "guest_timezone_zone": "",
+     "hot_memory_change": false,
+     "hyperv": [],
+     "inputs": [
+      {
+       "bus": "usb",
+       "type": "tablet"
+      }
+     ],
+     "io_threads_policy": "",
+     "is_dc": false,
+     "last_migration_failure": "",
+     "last_migration_failure_time": "",
+     "launcher_affinity": null,
+     "launcher_image": "",
+     "launcher_node_selector": null,
+     "live_migratable": null,
+     "machine_type": "",
+     "memory_at_boot_gib": null,
+     "memory_current_gib": null,
+     "memory_gib": 8.0,
+     "memory_max_guest_gib": null,
+     "memory_requested_gib": null,
+     "metrics": {},
+     "multiqueue": false,
+     "name": "win-sql",
+     "namespace": "demo",
+     "nics": [
+      {
+       "mac": "52:54:00:00:00:05",
+       "model": "virtio",
+       "name": "nic0",
+       "network": "demo/vlan10"
+      }
+     ],
+     "node": "",
+     "not_migratable_reason": "",
+     "numa": false,
+     "os_family": "windows",
+     "os_kernel_release": "",
+     "os_name": "",
+     "os_version_id": "",
+     "outdated_launcher": null,
+     "panic_devices": [],
+     "paused_reason": "",
+     "printable_status": "Stopped",
+     "qos_class": "",
+     "reserved_memory_gib": null,
+     "restart_required": false,
+     "run_strategy": "Halted",
+     "running": false,
+     "running_field": null,
+     "secure_boot": false,
+     "sockets": 6,
+     "termination_grace_seconds": 3600,
+     "threads": 1,
+     "timers": {},
+     "tpm": "",
+     "vcpu": 72,
+     "vmi_termination_grace_seconds": null,
+     "vmware_origin": false
+    }
+   ]
+  }
+ ],
+ "generated_at": "2026-11-30T09:15:00Z",
+ "rules": [
+  {
+   "fix": "Install the VirtIO/VMDP network driver in the guest, then set `model: virtio` on the interface.",
+   "id": "HW-EMULATED-NIC",
+   "rationale": "Emulated NICs (e1000, rtl8139) are single-queue, emulated in user space and much slower than virtio.",
+   "references": [
+    "https://kubevirt.io/user-guide/network/interfaces_and_networks/"
+   ],
+   "restart": true,
+   "scope": "all VMs",
+   "severity": "critical",
+   "title": "Emulated network card"
+  },
+  {
+   "fix": "Install the VirtIO/VMDP storage driver (initialise it with a temporary virtio disk), then set `bus: virtio`.",
+   "id": "HW-EMULATED-DISK",
+   "rationale": "SATA and IDE disks are emulated: higher latency and CPU cost than virtio.",
+   "references": [
+    "https://kubevirt.io/user-guide/compute/virtual_hardware/"
+   ],
+   "restart": true,
+   "scope": "all VMs",
+   "severity": "critical",
+   "title": "Emulated disk bus"
+  },
+  {
+   "fix": "spec.template.spec.domain.features.hyperv: relaxed, vapic, spinlocks (8191), vpindex, synic, synictimer, ipi, runtime, reset.",
+   "id": "WIN-HYPERV",
+   "rationale": "Windows uses costly emulated timer and interrupt paths without the enlightenments; they are not enabled by default.",
+   "references": [
+    "https://documentation.suse.com/en-us/cloudnative/virtualization/v1.8/en/virtual-machines/create-windows-vm.html"
+   ],
+   "restart": true,
+   "scope": "Windows VMs",
+   "severity": "warning",
+   "title": "Windows without the recommended Hyper-V enlightenments"
+  },
+  {
+   "fix": "spec.template.spec.domain.clock.timer: hpet {present: false}, hyperv {}, pit {tickPolicy: delay}, rtc {tickPolicy: catchup}.",
+   "id": "WIN-TIMERS",
+   "rationale": "The recommended timers avoid HPET emulation and keep time stable under load.",
+   "references": [
+    "https://documentation.suse.com/en-us/cloudnative/virtualization/v1.8/en/virtual-machines/create-windows-vm.html"
+   ],
+   "restart": true,
+   "scope": "Windows VMs",
+   "severity": "warning",
+   "title": "Windows clock timers not as recommended"
+  },
+  {
+   "fix": "Set RealTimeIsUniversal=1 in the guest (HKLM\\SYSTEM\\CurrentControlSet\\Control\\TimeZoneInformation, for example by Group Policy) and leave the VM clock in UTC: a guest reboot applies it, no VM spec change or restart from Harvester needed. spec.template.spec.domain.clock.timezone (for example Europe/Berlin) is an alternative only on a virt-launcher image known to carry time zone data (Harvester 1.8 and earlier); it needs a restart from Harvester, and do not change the clock of a VM whose guest already compensates.",
+   "id": "WIN-CLOCK-UTC",
+   "rationale": "KubeVirt presents the RTC in UTC when spec.domain.clock is absent or set to utc; Windows reads the RTC as local time unless the registry value HKLM\\SYSTEM\\CurrentControlSet\\Control\\TimeZoneInformation\\RealTimeIsUniversal is set to 1, so every boot starts off by the guest's UTC offset (one hour behind in CET, two in CEST) until Windows Time corrects it; a member server syncing from a domain controller runs with a wrong clock until it reaches it (Kerberos tolerates 5 minutes). spec.domain.clock.timezone only works around it on a virt-launcher image that ships time zone data: images listed in launcher_images_without_tzdata (default: the Harvester 1.9.x sles/16.0 image) silently fall back to UTC with the same lag, so a timezone set on one of them is a finding, not a pass; an unknown image is not assumed to be one of them. Absent a VM timezone, checked against the guest's own time zone, reported only by a connected live guest agent (never from a support bundle): a zero offset passes, and an unreported guest time zone is a finding since RealTimeIsUniversal cannot be checked from here.",
+   "references": [
+    "https://kubevirt.io/user-guide/compute/virtual_hardware/#clock",
+    "https://learn.microsoft.com/en-us/windows-server/networking/windows-time-service/windows-time-service-tools-and-settings"
+   ],
+   "restart": true,
+   "scope": "Windows VMs",
+   "severity": "warning",
+   "title": "Windows VM clock presented in UTC"
+  },
+  {
+   "fix": "spec.template.spec.domain.devices.networkInterfaceMultiqueue: true (pilot first).",
+   "id": "NET-SINGLE-QUEUE",
+   "rationale": "With one queue, all receive traffic goes through one vCPU and one vhost thread; bursts cause drops.",
+   "references": [
+    "https://kubevirt.io/user-guide/network/interfaces_and_networks/"
+   ],
+   "restart": true,
+   "scope": "VMs with 4 vCPU or more",
+   "severity": "info",
+   "title": "Single network queue on a multi-vCPU VM"
+  },
+  {
+   "fix": "Check throttling (container_cpu_cfs_throttled_periods_total); size vCPU with headroom or review the CPU overcommit setting.",
+   "id": "CPU-LIMIT-EQ-VCPU",
+   "rationale": "The compute container quota also carries QEMU's own threads (emulator, I/O, vhost); the guest can be throttled.",
+   "references": [
+    "https://kubevirt.io/user-guide/compute/dedicated_cpu_resources/"
+   ],
+   "restart": false,
+   "scope": "all VMs",
+   "severity": "info",
+   "title": "CPU limit equal to the vCPU count"
+  },
+  {
+   "fix": "At least 4 vCPU and 8 GiB; stagger the update windows of the DCs of a domain.",
+   "id": "DC-SIZING",
+   "rationale": "Domain controllers need headroom for updates, Group Policy and authentication bursts.",
+   "references": [
+    "https://documentation.suse.com/en-us/cloudnative/virtualization/v1.8/en/virtual-machines/create-windows-vm.html"
+   ],
+   "restart": true,
+   "scope": "domain controllers",
+   "severity": "warning",
+   "title": "Undersized domain controller"
+  },
+  {
+   "fix": "Install and start the QEMU guest agent (part of VMDP for Windows).",
+   "id": "AGENT-MISSING",
+   "rationale": "Without the agent, soft reboot, guest information and graceful shutdown do not work reliably.",
+   "references": [
+    "https://kubevirt.io/user-guide/compute/virtual_hardware/"
+   ],
+   "restart": false,
+   "scope": "running VMs",
+   "severity": "warning",
+   "title": "Guest agent not connected"
+  },
+  {
+   "fix": "For latency-sensitive large VMs: enable the CPU manager on at least two nodes and set dedicatedCpuPlacement: true.",
+   "id": "LARGE-VM-PLACEMENT",
+   "rationale": "Large VMs share host CPUs with every other VM and can span host NUMA nodes.",
+   "references": [
+    "https://kubevirt.io/user-guide/compute/dedicated_cpu_resources/"
+   ],
+   "restart": true,
+   "scope": "large VMs",
+   "severity": "info",
+   "title": "Large VM without dedicated CPU placement"
+  },
+  {
+   "fix": "Use a dedicated vm-migration-network, allow auto-converge and size completionTimeoutPerGiB in the kubevirt-migration setting; migrate busy VMs in quiet hours.",
+   "id": "MIGRATION-SINGLE-STREAM",
+   "rationale": "KubeVirt disables multi-threaded migration for a VM with a CPU limit (always set by Harvester); a large VM that dirties memory quickly may not converge over one stream.",
+   "references": [
+    "https://kubevirt.io/user-guide/compute/live_migration/",
+    "https://docs.harvesterhci.io/v1.8/advanced/vm-migration-network"
+   ],
+   "restart": false,
+   "scope": "VMs with a CPU limit and 32 GiB or more",
+   "severity": "info",
+   "title": "Large VM migrated over a single stream"
+  },
+  {
+   "fix": "Remove the hyperv entry from spec.template.spec.domain.devices.panicDevices.",
+   "id": "PANIC-DEVICE",
+   "rationale": "QEMU documents that the Hyper-V crash notification, with the default action, blocks crash dump generation by Windows: a blue screen leaves no dump to analyse.",
+   "references": [
+    "https://www.qemu.org/docs/master/system/i386/hyperv.html"
+   ],
+   "restart": true,
+   "scope": "Windows VMs",
+   "severity": "warning",
+   "title": "Hyper-V panic device on a Windows VM"
+  },
+  {
+   "fix": "Remove cache and errorPolicy from the disk to get KubeVirt's defaults (cache none, errorPolicy stop).",
+   "id": "DISK-CACHE-POLICY",
+   "rationale": "cache writeback (or unsafe) keeps acknowledged writes in the host page cache, lost if the host fails; errorPolicy report, ignore or enospace passes storage errors to the guest (or drops them) instead of pausing the VM until the path recovers, which risks file system damage.",
+   "references": [
+    "https://kubevirt.io/user-guide/storage/disks_and_volumes/",
+    "https://libvirt.org/formatdomain.html#hard-drives-floppy-disks-cdroms"
+   ],
+   "restart": true,
+   "scope": "all VMs",
+   "severity": "warning",
+   "title": "Disk cache or error policy deviating from the safe defaults"
+  },
+  {
+   "fix": "Remove the invtsc entry from spec.template.spec.domain.cpu.features.",
+   "id": "INVTSC-WINDOWS",
+   "rationale": "Red Hat states that KVM does not support Windows guests with invtsc; it also restricts live migration.",
+   "references": [
+    "https://bugzilla.redhat.com/show_bug.cgi?id=2100054"
+   ],
+   "restart": true,
+   "scope": "Windows VMs",
+   "severity": "warning",
+   "title": "Invariant TSC required on a Windows VM"
+  },
+  {
+   "fix": "Add a podAntiAffinity rule on a shared label to the VMs of each DC pair.",
+   "id": "DC-ANTIAFFINITY",
+   "rationale": "Both DCs of a domain can land on the same host and fail together.",
+   "references": [
+    "https://kubevirt.io/user-guide/compute/node_assignment/"
+   ],
+   "restart": false,
+   "scope": "domain controller pairs",
+   "severity": "warning",
+   "title": "Domain controller pair without anti-affinity"
+  },
+  {
+   "fix": "Standardise on one VMDP release and pin it in the VM templates.",
+   "id": "DRIVER-MIX",
+   "rationale": "Mixed VMDP levels make incidents hard to reproduce; non-SUSE virtio drivers are outside the VMDP support scope. Drivers of emulated (non-virtio) devices reported by the guest agent are not compared.",
+   "references": [
+    "https://github.com/SUSE/vmdp/releases"
+   ],
+   "restart": false,
+   "scope": "Windows fleet (guest agent or driver CSV)",
+   "severity": "info",
+   "title": "Mixed guest driver versions"
+  },
+  {
+   "fix": "Upgrade VMDP in the guest (a guest reboot is enough).",
+   "id": "DRIVER-OUTDATED",
+   "rationale": "Fixes only help the VMs running them.",
+   "references": [
+    "https://github.com/SUSE/vmdp/releases"
+   ],
+   "restart": false,
+   "scope": "Windows VMs (guest agent or driver CSV)",
+   "severity": "info",
+   "title": "Guest driver older than the latest known release"
+  },
+  {
+   "fix": "Install the official SUSE VMDP package from suse.com over the current drivers, keeping the network settings (`setup.exe` with `/preserve_net_params`), then reboot the guest.",
+   "id": "DRIVER-NOT-WHQL",
+   "rationale": "The VMDP Community ISO and the official SUSE VMDP package ship drivers with the same names, versions and dates; only the official package is WHQL certified. Community drivers are attestation signed (Server 2019 and later: not tested by Microsoft's compatibility program) or signed by SUSE LLC only (Server 2016, refused with Secure Boot). Only `scripts/collect-guest-drivers.ps1` reads the signature type: guest agent data and CSV files without the `signature` column are not evaluable.",
+   "references": [
+    "https://www.suse.com/download/suse-vmdp/",
+    "https://learn.microsoft.com/en-us/windows-hardware/drivers/dashboard/code-signing-attestation"
+   ],
+   "restart": false,
+   "scope": "Windows VMs (driver CSV with signatures)",
+   "severity": "info",
+   "title": "VMDP driver not WHQL signed"
+  },
+  {
+   "fix": "Add \"disableContainerInterface\": true to the bridge NAD config (see the issue for the procedure).",
+   "id": "NAD-CONTAINER-IF",
+   "rationale": "During live migration the VM MAC address moves several times, causing connectivity loss.",
+   "references": [
+    "https://github.com/harvester/harvester/issues/10653"
+   ],
+   "restart": false,
+   "scope": "cluster",
+   "severity": "warning",
+   "title": "Bridge network without disableContainerInterface"
+  },
+  {
+   "fix": "Set an explicit bandwidthPerMigration in the kubevirt-migration setting.",
+   "id": "MIGRATION-BANDWIDTH",
+   "rationale": "With bandwidthPerMigration unset or 0, migrations run at QEMU's default cap whatever the link speed.",
+   "references": [
+    "https://github.com/harvester/harvester/issues/10482"
+   ],
+   "restart": false,
+   "scope": "cluster",
+   "severity": "info",
+   "title": "Migration bandwidth not set"
+  },
+  {
+   "fix": "Rebalance VMs or review the overcommit-config setting.",
+   "id": "NODE-OVERCOMMIT",
+   "rationale": "High vCPU or memory overcommit on a host increases vCPU wait and the risk of memory pressure.",
+   "references": [],
+   "restart": false,
+   "scope": "cluster",
+   "severity": "info",
+   "title": "Host overcommit above thresholds"
+  },
+  {
+   "fix": "In the guest, check Win32_DeviceGuard (VirtualizationBasedSecurityStatus 2 = running). If VBS is not required, disable it by Group Policy, or hide the extension on both vendors (a VM can migrate to either host in a mixed Intel/AMD cluster): spec.template.spec.domain.cpu.features: [{name: vmx, policy: disable}, {name: svm, policy: disable}].",
+   "id": "WIN-VBS-NESTED",
+   "rationale": "Credential Guard is on by default on a domain-joined, non-domain-controller Windows Server 2025 (and Windows 11) member, which starts virtualization-based security: when the vCPU exposes VMX/SVM, Windows runs under its own hypervisor nested in KVM, and HVCI without MBEC support falls back to a slow mode. A domain controller may still be flagged (Microsoft's default for DCs is not the same as for members).",
+   "references": [
+    "https://learn.microsoft.com/en-us/windows/security/identity-protection/credential-guard/",
+    "https://learn.microsoft.com/en-us/windows/security/hardware-security/enable-virtualization-based-protection-of-code-integrity",
+    "https://kubevirt.io/user-guide/compute/virtual_hardware/"
+   ],
+   "restart": true,
+   "scope": "Windows 11 and Windows Server 2025 VMs",
+   "severity": "warning",
+   "title": "Windows 11 / Server 2025 guest may run VBS nested"
+  },
+  {
+   "fix": "Back up domain controllers with AD-aware system state backups; restore a DC from a VM backup only isolated, as a non-authoritative restore, or demote and repromote it. Watch for event 2095.",
+   "id": "DC-RESTORE-ROLLBACK",
+   "rationale": "KubeVirt exposes no VM-Generation ID, so a domain controller cannot detect that it was restored from a VM snapshot or backup: it keeps its invocation ID and causes a USN rollback in the domain.",
+   "references": [
+    "https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/get-started/virtual-dc/virtualized-domain-controllers-hyper-v",
+    "https://learn.microsoft.com/en-us/troubleshoot/windows-server/active-directory/detect-and-recover-from-usn-rollback",
+    "https://kubevirt.io/user-guide/storage/snapshot_restore_api/"
+   ],
+   "restart": false,
+   "scope": "domain controllers",
+   "severity": "info",
+   "title": "Domain controller restored from a VM snapshot or backup rolls back AD"
+  },
+  {
+   "fix": "Set spec.template.spec.terminationGracePeriodSeconds: 3600 on Windows VMs and restart them (or update them) to apply it; changing the Harvester setting alone does not touch an existing VM.",
+   "id": "WIN-SHUTDOWN-GRACE",
+   "rationale": "When the grace period expires the VM is powered off; Windows installing updates at shutdown can take longer than KubeVirt's default of 180 s. The upstream KubeVirt Windows preference uses 3600 s. The value in effect for a running VM is the one copied into its VMI at start time, not the current VM spec or the Harvester default-vm-termination-grace-period-seconds setting: that setting only reaches a VM through its next create or update.",
+   "references": [
+    "https://docs.harvesterhci.io/v1.8/advanced/index#default-vm-termination-grace-period-seconds",
+    "https://github.com/kubevirt/common-instancetypes/tree/main/preferences/windows"
+   ],
+   "restart": true,
+   "scope": "Windows VMs",
+   "severity": "warning",
+   "title": "Windows VM shutdown grace period below the threshold"
+  },
+  {
+   "fix": "Set 256 to 512 MiB of reserved memory on the VM (annotation harvesterhci.io/reservedMemory, Advanced Options in the UI); guest memory becomes limits.memory minus that value. Not needed when additional-guest-memory-overhead-ratio is above 0: it multiplies KubeVirt's own computed memory overhead (Harvester's default is 1.5 since 1.4), it does not add a fixed amount, and on a current cluster this rule mainly matters when that setting has been set to 0 or on an older Harvester version.",
+   "id": "WIN-RESERVED-MEMORY",
+   "rationale": "The SUSE documentation warns that a Windows VM with more than 8 GiB and not enough reserved memory can crash without warning; the reserved memory is the pod memory left to QEMU outside the guest.",
+   "references": [
+    "https://documentation.suse.com/en-us/cloudnative/virtualization/v1.8/en/virtual-machines/create-windows-vm.html",
+    "https://docs.harvesterhci.io/v1.8/advanced/index#additional-guest-memory-overhead-ratio"
+   ],
+   "restart": true,
+   "scope": "Windows VMs above 8 GiB",
+   "severity": "warning",
+   "title": "Windows VM above 8 GiB with less than 256 MiB reserved memory"
+  },
+  {
+   "fix": "Configure the vm-migration-network setting on a dedicated cluster network and VLAN.",
+   "id": "MIGRATION-NETWORK",
+   "rationale": "Without vm-migration-network, live migrations run on the management network shared with the control plane (and with storage traffic when no storage network is set): large migrations converge slower and compete with cluster traffic.",
+   "references": [
+    "https://docs.harvesterhci.io/v1.8/advanced/vm-migration-network",
+    "https://kubevirt.io/user-guide/compute/live_migration/"
+   ],
+   "restart": false,
+   "scope": "cluster",
+   "severity": "info",
+   "title": "No dedicated VM migration network"
+  },
+  {
+   "fix": "Fix the reason given in the detail (shared RWX storage, remove the host device or passthrough setting), usually with a VM restart.",
+   "id": "VM-NOT-MIGRATABLE",
+   "rationale": "KubeVirt reports LiveMigratable=False (RWO or single-replica disks, host devices, some interfaces, CPU mode, TSC, Hyper-V passthrough, persistent reservations): node maintenance and upgrades cannot move the VM, they shut it down or block.",
+   "references": [
+    "https://kubevirt.io/user-guide/compute/live_migration/",
+    "https://docs.harvesterhci.io/v1.8/host/"
+   ],
+   "restart": true,
+   "scope": "running VMs",
+   "severity": "critical",
+   "title": "Running VM that cannot live migrate"
+  },
+  {
+   "fix": "Remove node pins, extend the VM's cluster network (VLAN config) to more nodes, use a CPU model that every node supports.",
+   "id": "VM-MIGRATION-TARGETS",
+   "rationale": "The virt-launcher pod's nodeSelector and required node affinity (pins, cluster network, CPU model and feature labels, TSC frequency, CPU manager) leave no other Ready schedulable node (critical) or only one (info on a cluster with only 2 such nodes, a structural limit; warning otherwise): maintenance or a node failure cannot move the VM. For a host-model VM, the cpu-model-migration and required-feature constraints KubeVirt only adds to the next migration's target pod are derived from the source node's own host-model-cpu and host-model-required-features labels.",
+   "references": [
+    "https://kubevirt.io/user-guide/compute/node_assignment/",
+    "https://kubevirt.io/user-guide/compute/live_migration/"
+   ],
+   "restart": true,
+   "scope": "running VMs",
+   "severity": "critical",
+   "title": "Running VM with fewer than two migration targets"
+  },
+  {
+   "fix": "Set a named CPU model supported by every node (cluster-wide in the KubeVirt cpuModel, or per VM in spec.template.spec.domain.cpu.model) and restart the VM; test the model on a pilot VM first.",
+   "id": "CPU-MODEL-NOT-PORTABLE",
+   "rationale": "host-model (the KubeVirt default when no cpuModel is set) and host-passthrough tie the VM to nodes with the same CPU; on a homogeneous cluster (every Ready node reports the same host-model and CPU feature labels) the implicit host-model is only advisory (info: a different host added later would need a named model instead), but host-passthrough stays a warning even there. It becomes critical when the nodes report different host models or CPU features, or when a named model is missing on some nodes (for example after a microcode update hides TSX).",
+   "references": [
+    "https://kubevirt.io/user-guide/compute/virtual_hardware/",
+    "https://github.com/harvester/harvester/issues/11784"
+   ],
+   "restart": true,
+   "scope": "all VMs",
+   "severity": "warning",
+   "title": "CPU model that limits live migration"
+  },
+  {
+   "fix": "Set spec.template.spec.evictionStrategy: LiveMigrateIfPossible (or LiveMigrate); it applies at the next start of the VM.",
+   "id": "EVICTION-STRATEGY-NONE",
+   "rationale": "Without an evictionStrategy (KubeVirt's cluster default is None) or with None/External, draining a node for maintenance or an upgrade shuts the VM down instead of migrating it.",
+   "references": [
+    "https://kubevirt.io/user-guide/cluster_admin/node_maintenance/",
+    "https://kubevirt.io/user-guide/compute/live_migration/"
+   ],
+   "restart": true,
+   "scope": "all VMs",
+   "severity": "warning",
+   "title": "VM shut down instead of migrated during node maintenance"
+  },
+  {
+   "fix": "Add capacity, rebalance, or stagger maintenance so that the busiest node's VMs fit elsewhere.",
+   "id": "CLUSTER-N1-HEADROOM",
+   "rationale": "If the node carrying the most VM memory fails or enters maintenance, its VMs must fit in the free allocatable memory and CPU of the other nodes; otherwise some stay down or cannot be evacuated.",
+   "references": [
+    "https://docs.harvesterhci.io/v1.8/host/"
+   ],
+   "restart": false,
+   "scope": "cluster",
+   "severity": "warning",
+   "title": "Not enough room to absorb the loss of the busiest node"
+  },
+  {
+   "fix": "Investigate the storage path or scheduling reason (events of the VM and its launcher pod), then resume or restart the VM.",
+   "id": "VMI-PAUSED-OR-ERROR",
+   "rationale": "A VM paused by an I/O error (storage path lost) or stuck in CrashLoopBackOff, ErrorUnschedulable, DataVolumeError and similar is down or degraded now.",
+   "references": [
+    "https://kubevirt.io/user-guide/user_workloads/lifecycle/",
+    "https://kubevirt.io/user-guide/compute/virtual_hardware/"
+   ],
+   "restart": false,
+   "scope": "all VMs",
+   "severity": "critical",
+   "title": "VM paused on I/O error or in an error state"
+  },
+  {
+   "fix": "Read the failure reason; for large busy VMs apply a MigrationPolicy (auto-converge, bandwidth, completion timeout) and cross-check with the MIGRATION-* rules.",
+   "id": "MIGRATION-FAILURE-HISTORY",
+   "rationale": "KubeVirt keeps the last migration objects of each VM; failed ones show a VM that does not converge or hits a blocker, and will fail again during maintenance or an upgrade. A failure older than migration_failure_max_age_days (default 7) is no longer counted, so a problem fixed since then does not keep showing up; not evaluable when a failed migration's timestamp cannot be read at all.",
+   "references": [
+    "https://kubevirt.io/user-guide/cluster_admin/migration_policies/",
+    "https://kubevirt.io/user-guide/compute/live_migration/"
+   ],
+   "restart": false,
+   "scope": "all VMs",
+   "severity": "warning",
+   "title": "VM with failed live migrations"
+  },
+  {
+   "fix": "Decide explicitly: set restoreVM in the upgrade-config setting, fix the non-migratable VMs, or plan their shutdown with their owners before the upgrade.",
+   "id": "UPGRADE-MIGRATION-FAILURE-POLICY",
+   "rationale": "During an upgrade Harvester stops VMs that cannot be live migrated or whose evacuation migration fails; with restoreVM false (the default) they are not restarted afterwards. Warning when running VMs are already known not to be migratable.",
+   "references": [
+    "https://docs.harvesterhci.io/v1.8/upgrade/index",
+    "https://github.com/harvester/harvester/issues/8212"
+   ],
+   "restart": false,
+   "scope": "cluster",
+   "severity": "info",
+   "title": "Upgrade policy for VMs that cannot be migrated"
+  },
+  {
+   "fix": "Live migrate the VM (or restart it) to move it to the current launcher image.",
+   "id": "VMI-OUTDATED-LAUNCHER",
+   "rationale": "After a KubeVirt update the VM keeps its old QEMU and libvirt until it is migrated or restarted, missing the fixes of the new version.",
+   "references": [
+    "https://kubevirt.io/user-guide/cluster_admin/updating_and_deletion/"
+   ],
+   "restart": false,
+   "scope": "running VMs",
+   "severity": "warning",
+   "title": "VM still running an outdated virt-launcher image"
+  },
+  {
+   "fix": "Restart the VM in a maintenance window.",
+   "id": "VM-RESTART-REQUIRED",
+   "rationale": "KubeVirt sets RestartRequired when a change cannot be applied live: the running VM does not have the configuration its spec shows, including fixes applied for other rules.",
+   "references": [
+    "https://kubevirt.io/user-guide/user_workloads/vm_rollout_strategies/"
+   ],
+   "restart": true,
+   "scope": "all VMs",
+   "severity": "info",
+   "title": "VM spec changes waiting for a restart"
+  },
+  {
+   "fix": "Resize Windows VMs with a restart; set maxGuest equal to the guest memory (maxGuest = guest) so that no live memory change can be attempted at all.",
+   "id": "WIN-MEMORY-HOTPLUG-NO-DRIVER",
+   "rationale": "With the LiveUpdate rollout strategy that Harvester sets, KubeVirt gives most VMs a maxGuest of four times their memory, and a memory change is applied live through virtio-mem; VMDP has no virtio-mem driver, so Windows does not see the memory. Critical when memory was actually hot-added (guestCurrent above guestAtBoot) or a HotMemoryChange condition is reported. Merely being open to hotplug (maxGuest above guest memory) is not reported: it is true for almost every VM under the LiveUpdate rollout.",
+   "references": [
+    "https://kubevirt.io/user-guide/compute/memory_hotplug/",
+    "https://github.com/SUSE/vmdp/releases"
+   ],
+   "restart": true,
+   "scope": "Windows VMs",
+   "severity": "warning",
+   "title": "Windows VM with memory hot-added without a guest driver"
+  },
+  {
+   "fix": "Give the VM one socket and more cores (spec.template.spec.domain.cpu) and restart it.",
+   "id": "WIN-SQL-SOCKET-LIMIT",
+   "rationale": "SQL Server Standard edition uses at most 4 sockets (or 24 cores); vCPUs beyond 4 sockets are ignored. CPU hotplug adds sockets, so a VM sized by hotplug grows in sockets. Info above one socket.",
+   "references": [
+    "https://learn.microsoft.com/en-us/sql/sql-server/compute-capacity-limits-by-edition-of-sql-server",
+    "https://kubevirt.io/user-guide/compute/cpu_hotplug/"
+   ],
+   "restart": true,
+   "scope": "Windows VMs",
+   "severity": "warning",
+   "title": "Windows VM with more vCPU sockets than SQL Server Standard uses"
+  },
+  {
+   "fix": "Enable guestMappingPassthrough NUMA (requires dedicated CPU placement and hugepages) or reduce the vCPU count to 64.",
+   "id": "WIN-SQL-64LP-NUMA",
+   "rationale": "Without NUMA passthrough the guest sees one NUMA node; SQL Server 2022 from CU11 refuses to start with more than 64 logical processors in one NUMA node. Rare, but blocking.",
+   "references": [
+    "https://kubevirt.io/user-guide/compute/numa/",
+    "https://learn.microsoft.com/en-us/sql/sql-server/compute-capacity-limits-by-edition-of-sql-server"
+   ],
+   "restart": true,
+   "scope": "Windows VMs",
+   "severity": "critical",
+   "title": "Windows VM above 64 vCPU in a single NUMA node"
+  },
+  {
+   "fix": "Use EFI with Secure Boot for new Windows VMs; do not rely on the vTPM for BitLocker or key storage.",
+   "id": "WIN-TPM-NOT-PERSISTENT",
+   "rationale": "Windows 11 and Server 2025 expect UEFI Secure Boot and a TPM. Harvester offers only a non-persistent vTPM: its content is lost at each restart, so BitLocker or other keys sealed in it cannot be used. Advisory. Older Windows (including Server 2022) is out of scope, and not evaluable when the guest build is unknown.",
+   "references": [
+    "https://learn.microsoft.com/en-us/windows-server/get-started/hardware-requirements",
+    "https://kubevirt.io/user-guide/compute/virtual_hardware/",
+    "https://documentation.suse.com/en-us/cloudnative/virtualization/v1.8/en/virtual-machines/create-windows-vm.html"
+   ],
+   "restart": true,
+   "scope": "Windows VMs (Windows 11, Server 2025 and later)",
+   "severity": "info",
+   "title": "Windows 11 / Server 2025 or later without persistent TPM or Secure Boot"
+  },
+  {
+   "fix": "Remove the CD-ROMs once the guest is installed.",
+   "id": "WIN-LEFTOVER-DEVICES",
+   "rationale": "An installation ISO left in a CD-ROM keeps a volume attached, and a VMDP container disk CD-ROM is only needed during installation. Low impact. The default USB tablet input device is not flagged: Harvester adds it to every VM.",
+   "references": [
+    "https://kubevirt.io/user-guide/compute/virtual_hardware/",
+    "https://documentation.suse.com/en-us/cloudnative/virtualization/v1.8/en/virtual-machines/create-windows-vm.html"
+   ],
+   "restart": true,
+   "scope": "Windows VMs",
+   "severity": "info",
+   "title": "Windows VM with leftover installation devices"
+  },
+  {
+   "fix": "Configure a backup target and a recurring backup policy; cover non-Longhorn disks with the storage vendor's or a guest-level backup; add every CSI driver in use to csi-driver-config.",
+   "id": "BACKUP-COVERAGE",
+   "rationale": "A Longhorn volume is only recoverable after a node or disk loss if a backup reached the backup target; VM backups do not copy disks of other CSI drivers there, and a CSI driver missing from csi-driver-config makes VM snapshots and backups of its disks fail. Disks on another CSI driver are reported once for the whole fleet (how many VMs, which drivers), not one finding per VM.",
+   "references": [
+    "https://docs.harvesterhci.io/v1.8/vm/backup-restore",
+    "https://docs.harvesterhci.io/v1.8/advanced/csidriver"
+   ],
+   "restart": false,
+   "scope": "cluster and VMs with volumes",
+   "severity": "warning",
+   "title": "VM disks without a recent backup"
+  },
+  {
+   "fix": "Apply a retention: delete VM snapshots once the change they protect is validated.",
+   "id": "SNAPSHOT-ACCUMULATION",
+   "rationale": "Snapshots kept for months, or many of them, consume space and lengthen volume operations. Longhorn also caps the snapshots of a single volume (snapshot-max-count), but this rule does not check that: it would need each Longhorn volume's own snapshot count, which is not collected.",
+   "references": [
+    "https://docs.harvesterhci.io/v1.8/vm/backup-restore",
+    "https://longhorn.io/docs/latest/references/settings/"
+   ],
+   "restart": false,
+   "scope": "all VMs",
+   "severity": "info",
+   "title": "Old or numerous VM snapshots"
+  },
+  {
+   "fix": "Use a storage class with at least 2 replicas (3 recommended); changing the class requires migrating the volume. Repair degraded volumes; review the Longhorn settings.",
+   "id": "LONGHORN-REDUNDANCY",
+   "rationale": "A single-replica volume (critical for the root disk) is lost with its node and is not live migratable; a degraded or faulted volume has lost replicas now. On a single-node cluster a single replica is expected (there is no second node to host another one) and only info. replica-soft-anti-affinity lets replicas share a node, a low storage-minimal-available-percentage lets disks fill up, and without replica auto-balance replicas stay unbalanced after a node returns.",
+   "references": [
+    "https://longhorn.io/docs/latest/references/settings/",
+    "https://longhorn.io/docs/latest/best-practices/"
+   ],
+   "restart": false,
+   "scope": "VMs with Longhorn volumes, Longhorn settings",
+   "severity": "warning",
+   "title": "Longhorn volume or setting with weak redundancy"
+  },
+  {
+   "fix": "Configure storage-network on a dedicated cluster network and VLAN; the change requires every Longhorn volume to be detached (plan a maintenance window).",
+   "id": "NO-STORAGE-NETWORK",
+   "rationale": "Without the storage-network setting, Longhorn replication and rebuilds share the management network with the control plane and migrations. Not relevant for external storage (iSCSI, NVMe/TCP arrays).",
+   "references": [
+    "https://docs.harvesterhci.io/v1.8/advanced/storagenetwork"
+   ],
+   "restart": false,
+   "scope": "cluster",
+   "severity": "warning",
+   "title": "Longhorn without a dedicated storage network"
+  },
+  {
+   "fix": "Prefer storage classes and volumes in Block mode for VM disks; moving a disk means a storage migration or a copy to a new volume.",
+   "id": "DISK-FILESYSTEM-MODE",
+   "rationale": "With volumeMode Filesystem the disk is an image file on a file system: QEMU cannot use native AIO on sparse images and there is an extra layer, compared with a Block volume.",
+   "references": [
+    "https://kubevirt.io/user-guide/storage/disks_and_volumes/"
+   ],
+   "restart": true,
+   "scope": "VMs with volumes",
+   "severity": "info",
+   "title": "VM disk on a Filesystem-mode volume"
+  },
+  {
+   "fix": "Use one MTU per cluster network in every VLAN config and network definition.",
+   "id": "NET-MTU-CONSISTENCY",
+   "rationale": "VLAN configs of the same cluster network with different MTUs, or a VM network whose MTU differs from its cluster network, drop large frames depending on the node a VM runs on.",
+   "references": [
+    "https://docs.harvesterhci.io/v1.8/networking/index"
+   ],
+   "restart": false,
+   "scope": "cluster",
+   "severity": "warning",
+   "title": "Inconsistent MTU in a cluster network"
+  },
+  {
+   "fix": "Use runStrategy RerunOnFailure (Harvester's default) or Always.",
+   "id": "RUNSTRATEGY-HA-GAP",
+   "rationale": "With runStrategy Manual or Once, or the deprecated spec.running, a VM stopped by a node failure or a crash is not restarted by KubeVirt.",
+   "references": [
+    "https://kubevirt.io/user-guide/compute/run_strategies/"
+   ],
+   "restart": false,
+   "scope": "all VMs",
+   "severity": "info",
+   "title": "VM not restarted automatically after a failure"
+  },
+  {
+   "fix": "Enable vm-force-reset-policy and auto-rotate-rke2-certs, and set ntp-servers.",
+   "id": "CLUSTER-RESILIENCE-SETTINGS",
+   "rationale": "vm-force-reset-policy disabled leaves the VMs of a failed node down; without automatic RKE2 certificate rotation an expired certificate stops the cluster; without NTP servers the hosts drift, and the guest clock is set from the host after each live migration.",
+   "references": [
+    "https://docs.harvesterhci.io/v1.8/advanced/index"
+   ],
+   "restart": false,
+   "scope": "cluster",
+   "severity": "info",
+   "title": "Cluster settings that weaken recovery"
+  },
+  {
+   "fix": "Finish maintenance, review the CPU model configuration, enable the CPU manager on more nodes.",
+   "id": "NODE-HYGIENE",
+   "rationale": "Cordoned or maintenance nodes reduce capacity, an obsolete host CPU model label keeps host-model VMs off a node, and dedicated-CPU VMs need the CPU manager on at least two nodes to migrate. Version differences between nodes are reported per host by HOST-VERSION-SKEW (since 0.8.0).",
+   "references": [
+    "https://docs.harvesterhci.io/v1.8/host/",
+    "https://kubevirt.io/user-guide/compute/virtual_hardware/",
+    "https://kubevirt.io/user-guide/compute/dedicated_cpu_resources/"
+   ],
+   "restart": false,
+   "scope": "cluster",
+   "severity": "info",
+   "title": "Node state differences"
+  },
+  {
+   "fix": "Add vCPU headroom or review CPU limits and overcommit.",
+   "id": "MET-CPU-THROTTLE",
+   "rationale": "Throttling of the compute container slows the guest and QEMU's own threads.",
+   "references": [],
+   "restart": false,
+   "scope": "running VMs",
+   "severity": "warning",
+   "title": "Compute container CPU throttling (measured)"
+  },
+  {
+   "fix": "Rebalance VMs across hosts or reduce CPU overcommit on the host.",
+   "id": "MET-VCPU-DELAY",
+   "rationale": "vCPU delay is time the guest wanted to run but the host did not schedule it.",
+   "references": [],
+   "restart": false,
+   "scope": "running VMs",
+   "severity": "warning",
+   "title": "vCPU waiting for host CPU (measured)"
+  },
+  {
+   "fix": "Enable multiqueue, check the guest driver and its receive buffers.",
+   "id": "MET-RX-DROPS",
+   "rationale": "Drops on the host side mean the guest receive queue was full.",
+   "references": [],
+   "restart": false,
+   "scope": "running VMs",
+   "severity": "info",
+   "title": "Packets dropped towards the guest (measured)"
+  },
+  {
+   "fix": "Rebalance VMs across hosts, add hosts, or lower the vCPU count of idle VMs.",
+   "id": "HOST-CPU-OVERCOMMIT",
+   "rationale": "vCPUs of running VMs per host thread. Above the overcommit-config ratio (Harvester's default 1600 %, 16x) VMs wait for CPU; above 4x it is worth watching. NODE-OVERCOMMIT reports the same load against its own lower thresholds, CLUSTER-N1-HEADROOM the loss of the busiest node.",
+   "references": [
+    "https://kubevirt.io/user-guide/compute/node_overcommit/",
+    "https://docs.harvesterhci.io/v1.8/advanced/index"
+   ],
+   "restart": false,
+   "scope": "host",
+   "severity": "warning",
+   "title": "Host vCPU overcommit above the configured ratio"
+  },
+  {
+   "fix": "Rebalance VMs, add memory or hosts, or reduce the memory overcommit ratio.",
+   "id": "HOST-MEM-OVERCOMMIT",
+   "rationale": "Guest memory beyond what the kubelet can allocate only fits through memory overcommit: a burst of the guests then reaches the host OOM killer or freezes the node without one.",
+   "references": [
+    "https://kubevirt.io/user-guide/compute/node_overcommit/",
+    "https://docs.harvesterhci.io/v1.8/advanced/index"
+   ],
+   "restart": false,
+   "scope": "host",
+   "severity": "warning",
+   "title": "Guest memory of running VMs above the host allocatable memory"
+  },
+  {
+   "fix": "Set system-reserved and kube-reserved memory (and eviction thresholds) for the host size in the RKE2 kubelet arguments, then restart the kubelet node by node.",
+   "id": "HOST-RESERVED-LOW",
+   "rationale": "Capacity minus allocatable is what the kubelet keeps from pods for the OS, RKE2, Longhorn and the kubelet itself. Below the kube-reserved memory managed Kubernetes services size by tiers (GKE, AKS: 25 % of the first 4 GiB, 20 % of the next 4, 10 % of the next 8, 6 % of the next 112, 2 % above 128 GiB, about 27 GiB for 1 TiB) a busy host has no margin: the management plane competes with the VMs (a management cluster OOM came from this).",
+   "references": [
+    "https://kubernetes.io/docs/tasks/administer-cluster/reserve-compute-resources/",
+    "https://cloud.google.com/kubernetes-engine/docs/concepts/plan-node-sizes#memory_reservations",
+    "https://docs.harvesterhci.io/v1.8/host/"
+   ],
+   "restart": true,
+   "scope": "host",
+   "severity": "warning",
+   "title": "Too little memory reserved for the host system"
+  },
+  {
+   "fix": "Size the VM to fit one NUMA node, or give it dedicated CPUs with guest NUMA passthrough.",
+   "id": "HOST-NUMA-FIT",
+   "rationale": "A VM with more vCPUs or memory than one NUMA node, without a guest NUMA topology, spreads over nodes: remote memory access slows it, a frequent cause of unexplained VM slowness on large hosts.",
+   "references": [
+    "https://kubevirt.io/user-guide/compute/numa/",
+    "https://kubevirt.io/user-guide/compute/virtual_hardware/"
+   ],
+   "restart": true,
+   "scope": "host",
+   "severity": "warning",
+   "title": "Running VM larger than one NUMA node of its host"
+  },
+  {
+   "fix": "Give each host a unique InitiatorName in /etc/iscsi/initiatorname.iscsi and update the array host definitions.",
+   "id": "HOST-ISCSI-INITIATOR-DUP",
+   "rationale": "The array identifies hosts by initiator name: two hosts with the same name share LUN masks and reservations, a direct risk of data corruption (often a cloned OS image).",
+   "references": [
+    "https://github.com/open-iscsi/open-iscsi/blob/master/README",
+    "https://docs.harvesterhci.io/v1.8/advanced/csidriver"
+   ],
+   "restart": false,
+   "scope": "host",
+   "severity": "critical",
+   "title": "Same iSCSI initiator name on several hosts"
+  },
+  {
+   "fix": "Log in to every portal of the target on each host (iscsiadm -m discovery / -m node -l) and check the iSCSI interfaces.",
+   "id": "HOST-ISCSI-PATHS",
+   "rationale": "A host with fewer sessions to a target than the others (or below two) loses redundancy: one link or controller failure takes its LUNs down while other hosts survive. Longhorn's own per-volume target (iqn.2019-10.io.longhorn:*) is excluded: it is a single local session on whichever node the volume is attached, not a storage-array path. When sessions cannot be read in the supportconfig, the configured iscsiadm -m node records are named but not compared (they outlive a removed target).",
+   "references": [
+    "https://github.com/open-iscsi/open-iscsi/blob/master/README",
+    "https://docs.harvesterhci.io/v1.8/advanced/csidriver"
+   ],
+   "restart": false,
+   "scope": "host",
+   "severity": "warning",
+   "title": "iSCSI paths per target differ between hosts or below the minimum"
+  },
+  {
+   "fix": "Align the device section of /etc/multipath.conf with the vendor values on every host (through an OEM file so it survives upgrades), then `multipathd reconfigure`; check the effective values with `multipath -t` and `multipathd show maps status`.",
+   "id": "HOST-MULTIPATH-PROFILE",
+   "rationale": "multipath decides how a LUN behaves when paths fail: queueing forever (no_path_retry queue) hangs the host on an all-paths-down event, wrong timeouts lengthen failovers. Checked against the vendor's published values (first profile: Pure Storage / Everpure FlashArray) and between hosts, on the configuration multipathd uses: /etc/multipath.conf then the /etc/multipath/conf.d/*.conf drop-ins in name order.",
+   "references": [
+    "https://support.everpuredata.com/r/linux/recommended-dmmultipath-settings",
+    "https://support.everpuredata.com/r/linux/suse-iscsi-best-practices-multipath-configuration",
+    "https://docs.harvesterhci.io/v1.8/advanced/csidriver"
+   ],
+   "restart": false,
+   "scope": "host",
+   "severity": "warning",
+   "title": "Multipath settings differ from the storage vendor values"
+  },
+  {
+   "fix": "Copy the missing OEM file to the host (or remove a stray one), then reboot it in a maintenance window.",
+   "id": "HOST-VENDOR-RULES-MISSING",
+   "rationale": "Vendor udev rules, multipath, iSCSI or NVMe settings are applied through /oem files: a host without the file of the others behaves differently on the same storage.",
+   "references": [
+    "https://docs.harvesterhci.io/v1.8/host/"
+   ],
+   "restart": true,
+   "scope": "host",
+   "severity": "warning",
+   "title": "Storage or kernel OEM files present on some hosts only"
+  },
+  {
+   "fix": "Identify the devices (dmesg, multipath -ll), replace failing disks, and clean stale SCSI devices and maps with the storage vendor.",
+   "id": "HOST-DISK-ERRORS",
+   "rationale": "I/O errors and \"beyond end of device\" lines show failing disks, lost paths or stale multipath devices left after a volume was detached (a LUN number later reused by another volume is a data integrity risk). Named by device when the kernel line carries one; a device that lsblk reports as a Longhorn volume (model VIRTUAL-DISK) is excluded, since its errors are a volume problem, not a host disk. A few I/O error lines are information (a path flap), from host_disk_io_error_lines_warn lines (100) or any \"beyond end of device\" a warning. A SMART health other than PASSED announces a disk failure (critical).",
+   "references": [
+    "https://docs.harvesterhci.io/v1.8/troubleshooting/harvester",
+    "https://support.everpuredata.com/r/linux/suse-iscsi-best-practices-multipath-configuration"
+   ],
+   "restart": false,
+   "scope": "host",
+   "severity": "warning",
+   "title": "Disk I/O errors in the kernel log or failing SMART health"
+  },
+  {
+   "fix": "Set the scheduler with a udev rule in an OEM file (queue/scheduler), as storage vendors document.",
+   "id": "HOST-DISK-SCHEDULER",
+   "rationale": "SSD, NVMe and multipath devices are best served by none (or mq-deadline); bfq or kyber add latency.",
+   "references": [
+    "https://docs.kernel.org/block/blk-mq.html"
+   ],
+   "restart": false,
+   "scope": "host",
+   "severity": "info",
+   "title": "I/O scheduler other than none or mq-deadline on flash devices"
+  },
+  {
+   "fix": "Free space (snapshots, orphan replicas), add disks, or rebalance replicas.",
+   "id": "LONGHORN-DISK-PRESSURE",
+   "rationale": "Below storage-minimal-available-percentage Longhorn stops scheduling replicas on the disk; a full disk degrades volumes.",
+   "references": [
+    "https://longhorn.io/docs/1.9.0/references/settings/"
+   ],
+   "restart": false,
+   "scope": "host",
+   "severity": "warning",
+   "title": "Longhorn disk short of free space or not schedulable"
+  },
+  {
+   "fix": "Set the same MTU on the VLAN config and the uplinks of every host.",
+   "id": "HOST-MTU",
+   "rationale": "A bridge, bond or uplink with another MTU than on the other hosts, or below its VLAN config, drops large frames only on that host: migrations and VM traffic fail depending on placement.",
+   "references": [
+    "https://docs.harvesterhci.io/v1.8/networking/index"
+   ],
+   "restart": false,
+   "scope": "host",
+   "severity": "warning",
+   "title": "Interface MTU differs between hosts or below the cluster network"
+  },
+  {
+   "fix": "Check cabling, switch ports and NIC firmware; use members of the same speed.",
+   "id": "HOST-LINK",
+   "rationale": "A configured uplink without carrier, or members of an uplink at different speeds, halves the bandwidth or the redundancy of a cluster network on that host.",
+   "references": [
+    "https://docs.harvesterhci.io/v1.8/networking/index"
+   ],
+   "restart": false,
+   "scope": "host",
+   "severity": "warning",
+   "title": "Uplink down or at a different speed"
+  },
+  {
+   "fix": "Restore the failed link (cable, switch port, NIC).",
+   "id": "HOST-BOND-DEGRADED",
+   "rationale": "A bond running with fewer active members than configured has lost its redundancy.",
+   "references": [
+    "https://docs.harvesterhci.io/v1.8/networking/index"
+   ],
+   "restart": false,
+   "scope": "host",
+   "severity": "warning",
+   "title": "Bond with inactive members"
+  },
+  {
+   "fix": "Check the link (cable, optics, switch counters), NIC firmware and ring sizes.",
+   "id": "HOST-NIC-ERRORS",
+   "rationale": "Steady receive or transmit errors point at cabling or NIC problems; drops at saturation or ring buffers too small.",
+   "references": [
+    "https://docs.harvesterhci.io/v1.8/networking/index"
+   ],
+   "restart": false,
+   "scope": "host",
+   "severity": "warning",
+   "title": "Interface errors or drops above the threshold"
+  },
+  {
+   "fix": "Use a CPU model every host offers for portable VMs, or keep hosts of one CPU generation per cluster.",
+   "id": "HOST-CPU-MISMATCH",
+   "rationale": "Live migration needs the destination to offer the VM's CPU model and features: a host with another CPU generation receives fewer VMs, and a VM whose named CPU model a host does not offer can never run there (critical).",
+   "references": [
+    "https://kubevirt.io/user-guide/compute/virtual_hardware/",
+    "https://docs.harvesterhci.io/v1.8/host/"
+   ],
+   "restart": true,
+   "scope": "host",
+   "severity": "warning",
+   "title": "CPU model or features differ between hosts"
+  },
+  {
+   "fix": "Finish the upgrade on the hosts that lag behind.",
+   "id": "HOST-VERSION-SKEW",
+   "rationale": "Different versions on hosts show an upgrade that did not finish on every node. NODE-HYGIENE keeps the cordoned and maintenance nodes.",
+   "references": [
+    "https://docs.harvesterhci.io/v1.8/host/"
+   ],
+   "restart": false,
+   "scope": "host",
+   "severity": "info",
+   "title": "Kernel, OS, kubelet or Harvester version differs between hosts"
+  },
+  {
+   "fix": "Check BIOS power and TSC settings and firmware, then reboot; investigate why the TSC was marked unstable.",
+   "id": "HOST-CLOCKSOURCE",
+   "rationale": "VMs keep time best on a host using the TSC; a fallback to hpet or acpi_pm (the kernel marks the TSC unstable) makes timekeeping slower and guest clocks drift (seen with SAP HANA hosts). kvm-clock on a host whose CPU flags include hypervisor (a nested or virtualized host, a lab) is normal there and only information.",
+   "references": [
+    "https://docs.kernel.org/timers/timekeeping.html"
+   ],
+   "restart": true,
+   "scope": "host",
+   "severity": "warning",
+   "title": "Host clocksource is not tsc"
+  },
+  {
+   "fix": "For latency-sensitive workloads select a performance profile in the BIOS (or cpupower), and limit C-states.",
+   "id": "HOST-POWER-PROFILE",
+   "rationale": "Deep C-states, and the powersave governor with a driver other than intel_pstate (which keeps the lowest frequencies), save energy at the cost of wake-up latency and jitter for latency-sensitive VMs: a trade-off to choose, not an error. powersave under intel_pstate is its normal mode.",
+   "references": [
+    "https://docs.kernel.org/admin-guide/pm/cpufreq.html",
+    "https://docs.kernel.org/admin-guide/pm/cpuidle.html"
+   ],
+   "restart": true,
+   "scope": "host",
+   "severity": "info",
+   "title": "CPU power saving favours energy over latency"
+  },
+  {
+   "fix": "Remove the hugepages reservation from the kernel arguments, or give the VMs that need them hugepages.",
+   "id": "HOST-THP-HUGEPAGES",
+   "rationale": "Static huge pages are taken from the host memory at boot: unused they are lost to VMs and the system. The transparent huge pages mode is shown for reference.",
+   "references": [
+    "https://docs.kernel.org/admin-guide/mm/transhuge.html"
+   ],
+   "restart": true,
+   "scope": "host",
+   "severity": "info",
+   "title": "Huge pages reserved but unused"
+  },
+  {
+   "fix": "Disable swap on the host (swapoff and remove it from the OEM configuration).",
+   "id": "HOST-SWAP",
+   "rationale": "Harvester hosts run without swap: a swapping host slows every VM unpredictably, and the kubelet memory accounting assumes no swap.",
+   "references": [
+    "https://kubernetes.io/docs/concepts/cluster-administration/swap-memory-management/"
+   ],
+   "restart": true,
+   "scope": "host",
+   "severity": "warning",
+   "title": "Swap enabled on a host"
+  },
+  {
+   "fix": "Check the hardware (BMC event log, memory, firmware) for MCEs, the memory pressure and reservations for OOM kills, the storage paths for hung tasks.",
+   "id": "HOST-KERNEL-ERRORS",
+   "rationale": "Machine check errors, soft or hard lockups, hung tasks, RCU stalls and OOM kills in the collected kernel log precede host freezes and VM crashes; an uncorrected hardware error is critical.",
+   "references": [
+    "https://docs.harvesterhci.io/v1.8/troubleshooting/harvester"
+   ],
+   "restart": false,
+   "scope": "host",
+   "severity": "warning",
+   "title": "Hardware errors, lockups or OOM kills in the kernel log"
+  },
+  {
+   "fix": "Set the ntp-servers setting and check that every host reaches the servers (timedatectl, chronyc).",
+   "id": "HOST-NTP",
+   "rationale": "An unsynchronised host clock drifts, and a VM's clock is set from its host after every live migration; certificates and etcd suffer too. The node-exporter offset is the kernel's pending adjustment (node_timex_offset_seconds), not the offset from the NTP server.",
+   "references": [
+    "https://chrony-project.org/doc/4.6/chrony.conf.html",
+    "https://docs.harvesterhci.io/v1.8/advanced/index"
+   ],
+   "restart": false,
+   "scope": "host",
+   "severity": "warning",
+   "title": "Host clock not synchronised"
+  }
+ ],
+ "schema_version": 1,
+ "tool_version": "0.8.0"
+}

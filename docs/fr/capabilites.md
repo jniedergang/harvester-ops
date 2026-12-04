@@ -5445,7 +5445,7 @@ Détails, limites et ce qui n'a pas été vérifié :
 ## 13. Rapports : audits des VMs (console + CLI, 2.11.0)
 
 Un audit en lecture seule des VMs d'un ou de plusieurs clusters par
-harvester-reports (roue embarquée et épinglée : 0.7.0 depuis la 2.11.2),
+harvester-reports (roue embarquée et épinglée : 0.8.0 depuis la 2.11.3, avec l'analyse des hôtes),
 gardé en un seul rapport combiné : une partie et des compteurs par cluster,
 des totaux, et ce qui n'a pas pu être lu montré par cluster. 27 règles
 depuis la 2.11.1, 18 en 2.11.0 (matériel émulé, réglages Windows,
@@ -5457,8 +5457,9 @@ surcharge des nœuds ; les trois règles Prometheus ne sont pas évaluables).
 | Vérification avant lancement : joignable, droits par sorte, règles non évaluables | Rapports > Nouveau rapport (aucune action) | `harvester-audit check` |
 | Audit de 1 à 20 clusters avec les droits de la personne, action suivie, annulation depuis le dock | Rapports > Nouveau rapport > Lancer | `harvester-audit run --cluster ... [--kubeconfig ...]` |
 | Audit d'un paquet de support Harvester, hors ligne | - | `harvester-audit run --bundle FICHIER --cluster-name NOM` |
+| Audit en direct avec les fichiers d'hôtes d'un paquet de support (2.11.3) | - | `harvester-audit run --cluster NOM --bundle FICHIER` |
 | Lire un rapport (cadre isolé sans script), compteurs par cluster | Rapports > rapport | `harvester-audit export` |
-| Télécharger HTML, JSON, CSV des VMs et des constats (colonne `cluster`) | page du rapport | `export --file ...`, `run --out DIR` |
+| Télécharger HTML, JSON, CSV des VMs, des constats, des pilotes (Drivers, 2.11.2) et des hôtes (Hosts, 2.11.3) (colonne `cluster`) | page du rapport | `export --file ...`, `run --out DIR` |
 | Lister, filtrer par ensemble de clusters | Rapports | `harvester-audit list [--scope]` |
 | Supprimer (administrateurs, action suivie) | page du rapport | `harvester-audit delete` |
 | Rétention (20 par ensemble de clusters et par auteur, 200 au total), limites, seuils | `<état>/reports-settings.json`, `<état>/reports-config.yaml` (sans redémarrage) | mêmes fichiers |

@@ -228,9 +228,9 @@ def test_out_and_no_store(env, tmp_path, listener):
     rc, out, _ = run(env, "run", "--cluster", "h1", "--kubeconfig", kcfile(tmp_path, "a", listener),
                      "--out", str(out_dir), "--no-store")
     assert rc == 0 and json.loads(out)["report_id"] is None
-    # 2.11.2 : drivers.csv (bibliothèque 0.6.0 ou plus)
-    assert sorted(p.name for p in out_dir.iterdir()) == ["drivers.csv", "findings.csv", "report.html", "report.json",
-                                                         "vms.csv"]
+    # 2.11.2 : drivers.csv (bibliothèque 0.6.0 ou plus) ; 2.11.3 : hosts.csv (0.8.0)
+    assert sorted(p.name for p in out_dir.iterdir()) == ["drivers.csv", "findings.csv", "hosts.csv", "report.html",
+                                                         "report.json", "vms.csv"]
     assert not (Path(env["HARVESTER_OPS_STATE_DIR"]) / "reports").exists()
 
 

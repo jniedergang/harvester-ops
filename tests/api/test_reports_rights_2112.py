@@ -59,35 +59,41 @@ DRV = set(ar.DRIVER_RULES)
     ("backups refused", dict(ALL, VirtualMachineBackup=False), True, True,
      {"BACKUP-COVERAGE", "SNAPSHOT-ACCUMULATION"}),
     ("longhorn volumes refused", dict(ALL, LonghornVolume=False), True, True, {"LONGHORN-REDUNDANCY"}),
-    ("longhorn settings refused", dict(ALL, LonghornSetting=False), True, True, {"LONGHORN-REDUNDANCY"}),
+    ("longhorn settings refused", dict(ALL, LonghornSetting=False), True, True,
+     {"LONGHORN-REDUNDANCY", "LONGHORN-DISK-PRESSURE"}),
     ("vlan refused", dict(ALL, VlanConfig=False), True, True, {"NET-MTU-CONSISTENCY"}),
     ("clusternetworks refused", dict(ALL, ClusterNetwork=False), True, True, set()),
     ("launcher pods refused", dict(ALL, LauncherPod=False), True, True, {"VM-MIGRATION-TARGETS"} | DRV),
     ("settings refused", dict(ALL, Setting=False), True, True,
      {"NODE-OVERCOMMIT", "WIN-RESERVED-MEMORY", "MIGRATION-NETWORK", "UPGRADE-MIGRATION-FAILURE-POLICY",
-      "CLUSTER-RESILIENCE-SETTINGS", "BACKUP-COVERAGE", "NO-STORAGE-NETWORK"}),
+      "CLUSTER-RESILIENCE-SETTINGS", "BACKUP-COVERAGE", "NO-STORAGE-NETWORK", "HOST-CPU-OVERCOMMIT"}),
+    # 2.11.3 : + les règles d'hôtes de la 0.8.0 (cas complets dans test_reports_hosts_2113.py)
     ("kubevirt refused", dict(ALL, KubeVirt=False), True, True,
      {"MIGRATION-BANDWIDTH", "WIN-VBS-NESTED", "CPU-MODEL-NOT-PORTABLE", "EVICTION-STRATEGY-NONE",
-      "VM-MIGRATION-TARGETS"}),
+      "VM-MIGRATION-TARGETS", "HOST-CPU-MISMATCH"}),
     ("nodes refused", dict(ALL, Node=False), True, True,
-     {"NODE-OVERCOMMIT", "VM-MIGRATION-TARGETS", "CPU-MODEL-NOT-PORTABLE", "CLUSTER-N1-HEADROOM", "NODE-HYGIENE"}),
+     {"NODE-OVERCOMMIT", "VM-MIGRATION-TARGETS", "CPU-MODEL-NOT-PORTABLE", "CLUSTER-N1-HEADROOM", "NODE-HYGIENE"}
+     | set(ar.HOST_LIVE_RULES)),
     ("nads refused", dict(ALL, NetworkAttachmentDefinition=False), True, True,
      {"NAD-CONTAINER-IF", "NET-MTU-CONSISTENCY"}),
     ("vmi refused", dict(ALL, VirtualMachineInstance=False), True, True,
      {"AGENT-MISSING", "NODE-OVERCOMMIT", "WIN-VBS-NESTED", "WIN-SHUTDOWN-GRACE", "VM-NOT-MIGRATABLE",
       "VM-MIGRATION-TARGETS", "CLUSTER-N1-HEADROOM", "VMI-PAUSED-OR-ERROR", "MIGRATION-FAILURE-HISTORY",
       "UPGRADE-MIGRATION-FAILURE-POLICY", "VMI-OUTDATED-LAUNCHER", "WIN-MEMORY-HOTPLUG-NO-DRIVER", "WIN-CLOCK-UTC",
-      "WIN-TPM-NOT-PERSISTENT"} | DRV),
-    ("vms refused", dict(ALL, VirtualMachine=False), True, True, set(ar.VM_RULES)),
+      "WIN-TPM-NOT-PERSISTENT", "HOST-CPU-OVERCOMMIT", "HOST-MEM-OVERCOMMIT"} | DRV),
+    ("vms refused", dict(ALL, VirtualMachine=False), True, True,
+     set(ar.VM_RULES) | {"HOST-CPU-OVERCOMMIT", "HOST-MEM-OVERCOMMIT", "HOST-CPU-MISMATCH"}),
 ])
 def test_not_evaluable(label, can, guest, drivers, missing):
     assert set(ar.not_evaluable(can, guest=guest, drivers=drivers)) == missing | BASE
 
 
 def test_never_evaluable_from_the_console():
-    """Métriques (pas de Prometheus) et DRIVER-NOT-WHQL (signature lue
-    seulement dans un CSV de pilotes) : toujours non évaluables."""
-    assert set(ar.CONSOLE_NEVER) == set(ar.METRIC_RULES) | {"DRIVER-NOT-WHQL"}
+    """Métriques (pas de Prometheus), DRIVER-NOT-WHQL (signature lue
+    seulement dans un CSV de pilotes) et, depuis la 2.11.3, les règles
+    d'hôtes hors ligne (paquet de support ou node-exporter) : toujours non
+    évaluables."""
+    assert set(ar.CONSOLE_NEVER) == set(ar.METRIC_RULES) | {"DRIVER-NOT-WHQL"} | set(ar.HOST_OFFLINE_RULES)
     assert set(ar.not_evaluable({}, drivers=True)) == set(ar.CONSOLE_NEVER)
 
 
@@ -232,7 +238,7 @@ def test_guest_drivers_refused_with_bundle(env, tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Contrat avec la VRAIE roue épinglée (0.7.0 ; sauté sans elle)
+# Contrat avec la VRAIE roue épinglée (sauté sans elle ; pilotes depuis la 0.7.0)
 # ---------------------------------------------------------------------------
 @pytest.fixture()
 def real_lib(monkeypatch):
@@ -247,25 +253,8 @@ def real_lib(monkeypatch):
         sys.modules.pop(m, None)
 
 
-@pytest.mark.real_library
-def test_contract_070_tables(real_lib):
-    from harvester_reports import errors
-    from harvester_reports.api import rules_catalog
-    from harvester_reports.sources import live
-    assert real_lib.__version__ == ar.HARVESTER_REPORTS_VERSION == "0.7.0"
-    ids = {r["id"] for r in rules_catalog()}
-    assert len(ids) == 53
-    assert ids == set(ar.VM_RULES) | set(ar.CLUSTER_RULES) | set(ar.METRIC_RULES)
-    assert all(set(rules) <= ids for rules in ar.KIND_RULES.values())
-    assert set(ar.KINDS) == set(live.RESOURCES) and ar.KINDS == live.RESOURCES
-    # sortes facultatives (Longhorn absent) : gérées par la bibliothèque
-    # seule, la console n'en garde pas de copie (revue 2.11.2 M-6)
-    assert set(live.OPTIONAL) <= set(ar.KINDS)
-    assert live.SELECTORS == {"LauncherPod": "kubevirt.io=virt-launcher"}
-    assert set(errors.ERROR_CODES) == set(ar.LIBRARY_CODES)
-    # toute règle d'une sorte refusée, ou une VM seule : tout non évaluable
-    every = dict({k: False for k in ar.KINDS}, **{ar.GUEST_INFO: False, ar.GUEST_EXEC: False})
-    assert set(ar.not_evaluable(every, drivers=True)) == ids
+# 2.11.3 : le contrat des tables est celui de la roue épinglée,
+# test_contract_080_tables (test_reports_hosts_2113.py).
 
 
 @pytest.mark.real_library
@@ -299,17 +288,12 @@ def test_contract_070_drivers_step_relayed(real_lib, tmp_path, monkeypatch):
     assert d["name"] == "x"
 
 
-def test_pin_is_070_never_050():
-    """Point 362 : 0.7.0 (le mode live de la 0.5.0 plante sur un invité
-    Windows qui donne un fuseau : jamais embarquée)."""
+def test_pin_never_050():
+    """Point 362 : jamais 0.5.0 (son mode live plante sur un invité Windows
+    qui donne un fuseau). L'épingle elle-même : test_reports_hosts_2113."""
     env_file = (ROOT / "scripts" / "embedded-providers.env").read_text()
-    assert "HARVESTER_REPORTS_VERSION=0.7.0" in env_file
-    assert ("HARVESTER_REPORTS_SHA256=7ee2adb54deb8d4b3ec0ededff53305dcce0869748e1ea12979f13211e1581f8"
-            in env_file)
-    req = (ROOT / "web" / "requirements-embedded.txt").read_text()
-    assert "harvester-reports==0.7.0 --hash=sha256:7ee2adb54deb8d4b3ec0ededff53305dcce0869748e1ea12979f13211e1581f8" in req
-    assert ar.HARVESTER_REPORTS_VERSION == "0.7.0"
-    assert "0.5.0" not in (ar.HARVESTER_REPORTS_VERSION, )
+    assert "HARVESTER_REPORTS_VERSION=0.5.0" not in env_file
+    assert ar.HARVESTER_REPORTS_VERSION != "0.5.0"
 
 
 # ---------------------------------------------------------------------------
@@ -324,7 +308,8 @@ def test_guest_drivers_refused_in_the_010_fallback(env, tmp_path, listener, driv
     kc = kcfile(tmp_path, "a", listener)
     rc, out, err = run(fallback, "run", "--cluster", "h1", "--kubeconfig", kc, "--out", str(tmp_path / "out"),
                        *(["--guest-drivers"] if drivers else []))
-    refused = "guest drivers need harvester-reports 0.7.0: the 0.1.0 fallback in use cannot collect them"
+    refused = (f"guest drivers need harvester-reports {ar.HARVESTER_REPORTS_VERSION}: the 0.1.0 fallback in use "
+               f"cannot collect them")
     if drivers:
         assert rc == 1 and f"STEP_EVENT|audit|error|{refused}" in err, err
         assert not kubectl_calls(env), "refused before any read of the cluster"

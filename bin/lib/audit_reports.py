@@ -3,9 +3,10 @@
 Rien d'autre dans la console n'importe `harvester_reports`. Deux modes :
 
 - `api` : la bibliothèque (API 0.2.0 : audit, merge, render_*, AuditResult,
-  stable jusqu'à la 0.7.0, la version épinglée depuis la 2.11.2, qui y
-  ajoute `collect_guest_drivers` et drivers.csv) est importable (roue
-  embarquée dans l'image) ;
+  stable jusqu'à la 0.8.0, la version épinglée depuis la 2.11.3 ; la 0.7.0
+  y a ajouté `collect_guest_drivers` et drivers.csv, la 0.8.0 l'analyse des
+  hôtes, hosts.csv et `audit(kubeconfig=..., bundle=...)` qui prend les deux
+  à la fois) est importable (roue embarquée dans l'image) ;
 - `cli` : repli 0.1.0 (point 357) : `harvester-reports.pyz`, lancé avec un
   environnement minimal, son `report.json` converti dans la forme de
   `to_dict` ; HTML gardé par cluster, CSV fusionnés par la console. Ce
@@ -48,7 +49,9 @@ SCHEMA_VERSION = 1
 LIBRARY_CODES = ("kubectl_missing", "read_failed", "read_timeout", "guest_info_failed", "bundle_no_yamls",
                  "bundle_file_unreadable", "vm_parse_failed", "metrics_failed", "metrics_timeout",
                  # 0.6.0 : collecte des pilotes invités
-                 "guest_drivers_failed", "exec_forbidden")
+                 "guest_drivers_failed", "exec_forbidden",
+                 # 0.8.0 : fichiers d'hôtes d'un paquet de support
+                 "host_files_unreadable", "host_files_unsafe", "host_files_too_large", "host_files_no_match")
 CONSOLE_CODES = ("cluster_unreachable", "cluster_not_visible", "kubeconfig_unavailable", "identity_unavailable",
                  "audit_crashed", "run_timeout", "config_invalid", "report_too_large")
 ERROR_CODES = LIBRARY_CODES + CONSOLE_CODES
@@ -60,8 +63,8 @@ MESSAGE_MAX = 300
 PYZ_ENV = "HARVESTER_REPORTS_PYZ"
 # Épingle de la roue, recopiée de scripts/embedded-providers.env (absent de
 # l'image) ; tests/api/test_audit_reports_2110.py vérifie l'égalité.
-HARVESTER_REPORTS_VERSION = "0.7.0"
-HARVESTER_REPORTS_SHA256 = "7ee2adb54deb8d4b3ec0ededff53305dcce0869748e1ea12979f13211e1581f8"
+HARVESTER_REPORTS_VERSION = "0.8.0"
+HARVESTER_REPORTS_SHA256 = "3350352c33be1c2cadf1dd00920c80eb2b376d08a4fe08a2e4d7b4fc0ae88f13"
 # HARVESTER_REPORTS_WHEEL reste la source vérifiée du paquet (package.sh) ;
 # à l'exécution, des noms à part.
 WHEEL_ENV = "HARVESTER_OPS_REPORTS_WHEEL"
@@ -203,11 +206,14 @@ def available():
 # ---------------------------------------------------------------------------
 
 def _scrub(text, secrets=()):
-    """Texte d'erreur montrable : chemins remis masqués, une ligne, borné."""
+    """Texte d'erreur montrable : chemins remis masqués, une ligne, borné.
+    `secrets` : chemins (masqués `<kubeconfig>`) ou couples (chemin, masque)
+    (revue 2.11.3 m-8 : le paquet de support devient `<bundle>`)."""
     text = " ".join(str(text or "").split())
     for s in secrets or ():
-        if s:
-            text = text.replace(str(s), "<kubeconfig>")
+        path, mask = s if isinstance(s, tuple) else (s, "<kubeconfig>")
+        if path:
+            text = text.replace(str(path), mask)
     return text[:MESSAGE_MAX]
 
 
@@ -242,9 +248,12 @@ def audit_cluster(name, kubeconfig=None, bundle=None, guest=True, config=None, t
     """Audite un cluster ; rend le dict de son ClusterAudit. Jamais
     d'exception pour un cluster (ClusterAudit d'erreur), sauf ConfigInvalid.
     `guest_drivers` (2.11.2, live seulement) : collecte des pilotes invités
-    par l'agent (`collect_guest_drivers=True`, droit pods/exec)."""
+    par l'agent (`collect_guest_drivers=True`, droit pods/exec).
+    `kubeconfig` et `bundle` ensemble (2.11.3, ligne de commande seulement,
+    point 373 B) : état du cluster par l'API, fichiers d'hôtes du paquet ;
+    la source reste `live`."""
     notify = progress or (lambda step, message: None)
-    secrets = [p for p in (kubeconfig, bundle, config) if p]
+    secrets = [p for p in (kubeconfig, (bundle, "<bundle>") if bundle else None, config) if p]
     lib = _lib()
     if lib is None:
         if _pyz() is None:
@@ -254,14 +263,14 @@ def audit_cluster(name, kubeconfig=None, bundle=None, guest=True, config=None, t
     def relay(step, message):
         if step in STEPS:
             notify(step, _scrub(message, secrets))
-    source = "bundle" if bundle else "live"
+    source = "live" if kubeconfig is not None else "bundle"
     if kubeconfig is not None and not os.path.isfile(kubeconfig):
         # la 0.2.0 lève ConfigError pour un kubeconfig absent, comme pour des
         # seuils invalides : sans ce contrôle, une copie disparue arrêterait
         # tous les clusters en `config_invalid` (revue 2.11.0 I-4)
         return failed_cluster(name, "kubeconfig_unavailable", "the kubeconfig copy is no longer there", source)
     try:
-        kw = {"kubeconfig": kubeconfig} if kubeconfig is not None else {"bundle": bundle}
+        kw = {k: v for k, v in (("kubeconfig", kubeconfig), ("bundle", bundle)) if v is not None}
         if guest_drivers and kubeconfig is not None:
             kw["collect_guest_drivers"] = True
         res = lib.audit(cluster_name=name, config=config, guest=guest, progress=relay, timeout=timeout, **kw)
@@ -275,13 +284,13 @@ def audit_cluster(name, kubeconfig=None, bundle=None, guest=True, config=None, t
         # injoignable) : son code stable est gardé, le message est sans secret
         code = getattr(e, "code", None)
         if code in LIBRARY_CODES:
-            return failed_cluster(name, code, _scrub(e, secrets), "bundle" if bundle else "live")
-        return failed_cluster(name, "audit_crashed", type(e).__name__, "bundle" if bundle else "live")
+            return failed_cluster(name, code, _scrub(e, secrets), source)
+        return failed_cluster(name, "audit_crashed", type(e).__name__, source)
     except Exception as e:                      # noqa: BLE001 : un cluster ne casse pas le rapport
-        return failed_cluster(name, "audit_crashed", type(e).__name__, "bundle" if bundle else "live")
+        return failed_cluster(name, "audit_crashed", type(e).__name__, source)
     clusters = d.get("clusters") or []
     if len(clusters) != 1:
-        return failed_cluster(name, "audit_crashed", "unexpected result shape", "bundle" if bundle else "live")
+        return failed_cluster(name, "audit_crashed", "unexpected result shape", source)
     c = clusters[0]
     c["name"] = name
     c["errors"] = [_clean_error(e, secrets) for e in c.get("errors") or []]
@@ -383,8 +392,8 @@ def combine(cluster_dicts):
 
 def render(result_dict):
     """Les fichiers rangés : report.html, report.json, vms.csv, findings.csv,
-    drivers.csv (2.11.2, bibliothèque 0.6.0 ou plus) et report-<cluster>.html
-    en repli 0.1.0."""
+    drivers.csv (2.11.2, bibliothèque 0.6.0 ou plus), hosts.csv (2.11.3,
+    0.8.0) et report-<cluster>.html en repli 0.1.0."""
     if result_dict.get("mode") == "cli":
         return _render_cli(result_dict)
     lib = _lib()
@@ -392,8 +401,9 @@ def render(result_dict):
     csvs = lib.render_csv(res)
     out = {"report.html": lib.render_html(res), "report.json": lib.render_json(res),
            "vms.csv": csvs["vms.csv"], "findings.csv": csvs["findings.csv"]}
-    if "drivers.csv" in csvs:
-        out["drivers.csv"] = csvs["drivers.csv"]
+    for name in ("drivers.csv", "hosts.csv"):
+        if name in csvs:
+            out[name] = csvs[name]
     return out
 
 
@@ -501,7 +511,8 @@ def cluster_state(c):
     if not errs:
         return "ok"
     if not c.get("vms"):
-        if any(e.get("code") in CONSOLE_CODES for e in errs):
+        # kubectl_missing : rien n'a pu être lu (2.11.3)
+        if any(e.get("code") in CONSOLE_CODES or e.get("code") == "kubectl_missing" for e in errs):
             return "error"
         if any(e.get("code") in ("read_failed", "read_timeout") and e.get("kind") in (None, VM_KIND)
                for e in errs):
@@ -542,7 +553,8 @@ def summary(result_dict):
 
 # Sortes lues par la bibliothèque (harvester-reports sources/live.py,
 # RESOURCES et SELECTORS) et règles qui en dépendent (rules/*.py, model.py,
-# metrics.py), relevé du 03/12/2026 dans la roue publiée 0.7.0 (53 règles).
+# metrics.py, hosts.py), relevé du 04/12/2026 dans la roue publiée 0.8.0
+# (76 règles : les 53 de la 0.7.0 et 23 règles d'hôtes, rules/host_rules.py).
 # Une lecture refusée rend ces règles non évaluables, jamais conformes. Une
 # règle Windows ne dépend des instances (VMI) que si elle en tire autre
 # chose que la famille d'OS (le libellé harvesterhci.io/os suffit à la
@@ -565,7 +577,13 @@ def summary(result_dict):
 # - guestosinfo (sous-ressource, `get`) : fuseau de l'invité
 #   (WIN-CLOCK-UTC), version de Windows quand la VMI ne la porte pas ;
 # - pods/exec (`create` et `get`, par namespace de VMs) : pilotes invités
-#   (DRIVER-MIX, DRIVER-OUTDATED), seulement si la collecte est demandée.
+#   (DRIVER-MIX, DRIVER-OUTDATED), seulement si la collecte est demandée ;
+# - 0.8.0, hôtes : Node (capacité, allouable, versions, libellés CPU de
+#   KubeVirt), VMI et VM (charge des VMs en marche par hôte), LonghornNode
+#   (disques Longhorn, facultatif), VlanStatus (liens montants par hôte,
+#   facultatif : sans lui, les sélecteurs des VlanConfig ; seules HOST-MTU
+#   et HOST-LINK s'en servent, et elles exigent node-exporter). NODE-HYGIENE
+#   ne signale plus l'écart de noyau ou d'OS : c'est HOST-VERSION-SKEW.
 KINDS = {"VirtualMachine": "virtualmachines.kubevirt.io",
          "VirtualMachineInstance": "virtualmachineinstances.kubevirt.io",
          "KubeVirt": "kubevirts.kubevirt.io",
@@ -581,7 +599,10 @@ KINDS = {"VirtualMachine": "virtualmachines.kubevirt.io",
          "LonghornSetting": "settings.longhorn.io",
          "VlanConfig": "vlanconfigs.network.harvesterhci.io",
          "ClusterNetwork": "clusternetworks.network.harvesterhci.io",
-         "LauncherPod": "pods"}
+         "LauncherPod": "pods",
+         # 0.8.0 : analyse des hôtes
+         "LonghornNode": "nodes.longhorn.io",
+         "VlanStatus": "vlanstatuses.network.harvesterhci.io"}
 # droits qui ne sont pas des listes : `get` de la sous-ressource guestosinfo
 # (relevé des invités), `create` et `get` de pods/exec (pilotes invités)
 GUEST_INFO = "GuestOSInfo"
@@ -604,39 +625,61 @@ VM_RULES = ("HW-EMULATED-NIC", "HW-EMULATED-DISK", "WIN-HYPERV", "WIN-TIMERS", "
             "NO-STORAGE-NETWORK", "DISK-FILESYSTEM-MODE", "RUNSTRATEGY-HA-GAP", "NODE-HYGIENE",
             # 0.5.0, 0.7.0
             "WIN-CLOCK-UTC", "DRIVER-NOT-WHQL")
+# 0.8.0 : règles d'hôtes lisibles par l'API seule (audit en direct)
+HOST_LIVE_RULES = ("HOST-CPU-OVERCOMMIT", "HOST-MEM-OVERCOMMIT", "HOST-RESERVED-LOW", "LONGHORN-DISK-PRESSURE",
+                   "HOST-CPU-MISMATCH", "HOST-VERSION-SKEW")
+# 0.8.0 : règles d'hôtes qui lisent les fichiers d'hôtes d'un paquet de
+# support (supportconfig, fichiers OEM, journal du noyau) ou les métriques
+# node-exporter par Prometheus ; HOST-POWER-PROFILE, HOST-SWAP et HOST-NTP
+# prennent l'un ou l'autre, HOST-MTU, HOST-LINK, HOST-BOND-DEGRADED et
+# HOST-NIC-ERRORS node-exporter seul
+HOST_OFFLINE_RULES = ("HOST-NUMA-FIT", "HOST-ISCSI-INITIATOR-DUP", "HOST-ISCSI-PATHS", "HOST-MULTIPATH-PROFILE",
+                      "HOST-VENDOR-RULES-MISSING", "HOST-DISK-ERRORS", "HOST-DISK-SCHEDULER", "HOST-CLOCKSOURCE",
+                      "HOST-THP-HUGEPAGES", "HOST-KERNEL-ERRORS", "HOST-POWER-PROFILE", "HOST-SWAP", "HOST-NTP",
+                      "HOST-MTU", "HOST-LINK", "HOST-BOND-DEGRADED", "HOST-NIC-ERRORS")
+# règles d'hôtes qui comptent la charge des VMs en marche
+HOST_LOAD_RULES = ("HOST-CPU-OVERCOMMIT", "HOST-MEM-OVERCOMMIT")
 DRIVER_RULES = ("DRIVER-MIX", "DRIVER-OUTDATED")
 STORAGE_RULES = ("BACKUP-COVERAGE", "LONGHORN-REDUNDANCY", "NO-STORAGE-NETWORK", "DISK-FILESYSTEM-MODE")
-KIND_RULES = {"VirtualMachine": VM_RULES,
+KIND_RULES = {"VirtualMachine": VM_RULES + HOST_LOAD_RULES + ("HOST-CPU-MISMATCH",),
               "VirtualMachineInstance": ("AGENT-MISSING", "NODE-OVERCOMMIT", "WIN-VBS-NESTED", "WIN-SHUTDOWN-GRACE",
                                          "VM-NOT-MIGRATABLE", "VM-MIGRATION-TARGETS", "CLUSTER-N1-HEADROOM",
                                          "VMI-PAUSED-OR-ERROR", "MIGRATION-FAILURE-HISTORY",
                                          "UPGRADE-MIGRATION-FAILURE-POLICY", "VMI-OUTDATED-LAUNCHER",
                                          "WIN-MEMORY-HOTPLUG-NO-DRIVER", "WIN-CLOCK-UTC", "WIN-TPM-NOT-PERSISTENT")
-              + DRIVER_RULES,
+              + DRIVER_RULES + HOST_LOAD_RULES,
               "KubeVirt": ("MIGRATION-BANDWIDTH", "WIN-VBS-NESTED", "CPU-MODEL-NOT-PORTABLE", "EVICTION-STRATEGY-NONE",
-                           "VM-MIGRATION-TARGETS"),
+                           "VM-MIGRATION-TARGETS", "HOST-CPU-MISMATCH"),
               "Node": ("NODE-OVERCOMMIT", "VM-MIGRATION-TARGETS", "CPU-MODEL-NOT-PORTABLE", "CLUSTER-N1-HEADROOM",
-                       "NODE-HYGIENE"),
+                       "NODE-HYGIENE") + HOST_LIVE_RULES,
               "NetworkAttachmentDefinition": ("NAD-CONTAINER-IF", "NET-MTU-CONSISTENCY"),
+              # revue 2.11.3 m-2 : HOST-CPU-OVERCOMMIT prend son seuil dans
+              # overcommit-config et LONGHORN-DISK-PRESSURE dans
+              # storage-minimal-available-percentage ; illisibles, la
+              # bibliothèque retombe sur sa valeur par défaut sans le dire
               "Setting": ("NODE-OVERCOMMIT", "WIN-RESERVED-MEMORY", "MIGRATION-NETWORK",
                           "UPGRADE-MIGRATION-FAILURE-POLICY", "CLUSTER-RESILIENCE-SETTINGS", "BACKUP-COVERAGE",
-                          "NO-STORAGE-NETWORK"),
+                          "NO-STORAGE-NETWORK", "HOST-CPU-OVERCOMMIT"),
               "VirtualMachineInstanceMigration": ("MIGRATION-FAILURE-HISTORY",),
               "PersistentVolumeClaim": STORAGE_RULES,
               "StorageClass": STORAGE_RULES,
               "VirtualMachineBackup": ("BACKUP-COVERAGE", "SNAPSHOT-ACCUMULATION"),
               "LonghornVolume": ("LONGHORN-REDUNDANCY",),
-              "LonghornSetting": ("LONGHORN-REDUNDANCY",),
+              "LonghornSetting": ("LONGHORN-REDUNDANCY", "LONGHORN-DISK-PRESSURE"),
               "VlanConfig": ("NET-MTU-CONSISTENCY",),
               "ClusterNetwork": (),
               "LauncherPod": ("VM-MIGRATION-TARGETS",) + DRIVER_RULES,
+              "LonghornNode": ("LONGHORN-DISK-PRESSURE",),
+              "VlanStatus": (),
               GUEST_INFO: ("WIN-CLOCK-UTC", "WIN-VBS-NESTED", "WIN-TPM-NOT-PERSISTENT"),
               GUEST_EXEC: DRIVER_RULES}
 # point 359 : pas d'adresse Prometheus en 2.11.0, ces règles ne sont jamais évaluées
 METRIC_RULES = ("MET-CPU-THROTTLE", "MET-RX-DROPS", "MET-VCPU-DELAY")
 # 2.11.2 : la signature des pilotes ne vient que d'un CSV de pilotes (script
-# côté invité), que la console ne prend pas : jamais évaluée d'ici
-CONSOLE_NEVER = METRIC_RULES + ("DRIVER-NOT-WHQL",)
+# côté invité), que la console ne prend pas : jamais évaluée d'ici ; 2.11.3 :
+# ni les règles d'hôtes hors ligne (la console audite en direct seulement,
+# sans paquet de support ni Prometheus, point 373 B)
+CONSOLE_NEVER = METRIC_RULES + ("DRIVER-NOT-WHQL",) + HOST_OFFLINE_RULES
 
 
 def not_evaluable(can_list, guest=True, drivers=False):

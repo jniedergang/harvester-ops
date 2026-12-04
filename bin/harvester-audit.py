@@ -8,12 +8,17 @@
                            [--config F] [--label TEXTE] [--out DIR] [--no-store]
                            [--author LOGIN --role R --mode M] [--report-id ar-...] [--id=<action>]
     harvester-audit run    --bundle CHEMIN --cluster-name NOM [...]
+    harvester-audit run    --cluster NOM [--kubeconfig F] --bundle CHEMIN [...]
     harvester-audit list   [--scope SCOPE_ID] [--json]
-    harvester-audit export --id ar-... --file report.html|report.json|vms.csv|findings.csv|drivers.csv --out F
+    harvester-audit export --id ar-... --file report.html|report.json|vms.csv|findings.csv|drivers.csv|hosts.csv --out F
     harvester-audit delete --id ar-... [--action-id=<action>]
 
 `--kubeconfig` suit le `--cluster` qui le précède ; sans lui, le kubeconfig
 de la console pour ce cluster (configuration `HARVESTER_OPS_CONFIG`).
+`--bundle` seul audite un paquet de support ; avec un seul `--cluster`
+(2.11.3, point 373 B), l'état vient du cluster en direct et les fichiers
+d'hôtes (supportconfig, fichiers OEM, journal du noyau) du paquet. La
+console, elle, n'audite qu'en direct.
 Jamais `KUBECONFIG` ni `~/.kube`. Rien n'est écrit sur un cluster.
 
 Codes de sortie : 0 tous les clusters lus sans erreur ; 3 rapport rangé avec
@@ -366,20 +371,26 @@ def _progress(name):
 
 def _audit_all(args, conf):
     results = []
-    if args.bundle:
+    if args.bundle and not args.clusters:
         targets = [{"name": args.cluster_name, "kc": None, "failed": None, "bundle": args.bundle}]
     else:
         targets = _resolve(args)
+        if args.bundle:                 # 2.11.3 : état en direct + fichiers d'hôtes du paquet
+            targets[0]["host_files"] = args.bundle
     for c in targets:
         sid = f"audit:{c['name']}"
         step(sid, "running", "starting")
         if c.get("failed"):
             d = ar.failed_cluster(c["name"], c["failed"], c["failed"].replace("_", " "))
+        elif not c.get("bundle") and shutil.which("kubectl", path=_kubectl_env()["PATH"]) is None:
+            # 2.11.3 (vu sur un hôte client) : sans kubectl, la sonde ne lit
+            # pas l'adresse du serveur et le disait injoignable
+            d = ar.failed_cluster(c["name"], "kubectl_missing", "no kubectl in the PATH of the command")
         elif not c.get("bundle") and not reachable(c["kc"]):
             d = ar.failed_cluster(c["name"], "cluster_unreachable", "the API server did not answer within 2 s")
         else:
             drivers, refused = _drivers_precheck(args, c, sid)
-            d = ar.audit_cluster(c["name"], kubeconfig=c["kc"], bundle=c.get("bundle"),
+            d = ar.audit_cluster(c["name"], kubeconfig=c["kc"], bundle=c.get("bundle") or c.get("host_files"),
                                  guest=not args.no_guest, config=args.config, timeout=conf["kubectl_timeout_s"],
                                  progress=_progress(c["name"]), work_dir=os.environ.get("HARVESTER_OPS_WORK_DIR"),
                                  guest_drivers=drivers)
@@ -445,12 +456,24 @@ def _audit_with_notes(args, conf):
 
 
 def cmd_run(args):
+    combined = bool(args.bundle and args.clusters)
     if args.bundle:
-        if not args.cluster_name or args.clusters:
-            raise SystemExit("--bundle needs --cluster-name and no --cluster")
         if args.failed:
             raise SystemExit("--failed cannot be used with --bundle")
-        names = [args.cluster_name]
+        if combined and len(args.clusters) > 1:
+            raise SystemExit("--bundle with a live cluster takes one --cluster: a support bundle belongs to "
+                             "one cluster")
+        if combined and args.cluster_name:
+            raise SystemExit("--cluster-name is for a bundle alone: with --cluster the cluster keeps its name")
+        if not combined and not args.cluster_name:
+            raise SystemExit("--bundle needs --cluster-name, or one --cluster to add the host files of the "
+                             "bundle to a live audit")
+        if not os.path.exists(args.bundle) or not os.access(args.bundle, os.R_OK):
+            # le chemin n'est pas répété : la sortie peut finir dans un journal ;
+            # lancé en root, l'outil passe sur le compte de la console, qui
+            # doit pouvoir lire le paquet (revue 2.11.3)
+            raise SystemExit("--bundle: not found or not readable by the console account")
+        names = [c["name"] for c in args.clusters] if combined else [args.cluster_name]
     else:
         if not args.clusters:
             raise SystemExit("give at least one --cluster")
@@ -459,7 +482,7 @@ def cmd_run(args):
         names = [c["name"] for c in args.clusters]
     if args.no_store and not args.out:
         raise SystemExit("--no-store needs --out")
-    if args.guest_drivers and args.bundle:
+    if args.guest_drivers and args.bundle and not combined:
         raise SystemExit("--guest-drivers needs a live cluster, not --bundle")
     if args.out:
         # 2.11.0 : vérifié avant toute lecture, pas après l'audit de tous les clusters
@@ -484,6 +507,12 @@ def cmd_run(args):
         step("audit", "error", f"guest drivers need harvester-reports {ar.HARVESTER_REPORTS_VERSION}: the "
                                f"0.1.0 fallback in use cannot collect them; run the audit without the option")
         return EXIT_NONE
+    if combined and mode != "api":
+        # le repli 0.1.0 lit un paquet seul, jamais avec un cluster en direct
+        step("audit", "error", f"host files of a support bundle need harvester-reports "
+                               f"{ar.HARVESTER_REPORTS_VERSION}: the 0.1.0 fallback in use reads a bundle alone; "
+                               f"run the audit without --bundle")
+        return EXIT_NONE
     state = _state(args)
     conf = rs.settings(state)
     config = args.config
@@ -507,7 +536,7 @@ def cmd_run(args):
             "scope_id": scope_id, "guest": not args.no_guest, "label": (args.label or "")[:80],
             "summary": summ, "action_id": args.id or None, "guest_drivers": bool(args.guest_drivers), "tool_version": summ["tool_version"] or version or "",
             "library_mode": mode, "schema_version": ar.SCHEMA_VERSION,
-            "source": "bundle" if args.bundle else "live", "identities": {}}
+            "source": "live+bundle" if combined else "bundle" if args.bundle else "live", "identities": {}}
     if degraded:
         meta["degraded"] = degraded
     for pair in args.identity or []:
@@ -642,7 +671,8 @@ def main(argv=None):
     sp = sub.add_parser("run", allow_abbrev=False)
     parsers.append(sp)
     clusters(sp)
-    sp.add_argument("--bundle")
+    sp.add_argument("--bundle", help="support bundle (zip or directory): alone with --cluster-name, or with one "
+                                     "--cluster to add its host files to a live audit")
     sp.add_argument("--cluster-name")
     sp.add_argument("--no-guest", action="store_true")
     sp.add_argument("--guest-drivers", action="store_true",

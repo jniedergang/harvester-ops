@@ -4,7 +4,7 @@ Depuis la 2.11.0, la console a une section de premier niveau **Rapports**,
 entre Migrations et Ressources partagées. Elle lance un audit en lecture
 seule des VMs d'un ou de plusieurs clusters avec l'outil public
 [harvester-reports](https://github.com/jniedergang/harvester-reports)
-(0.7.0 depuis la 2.11.2, 0.3.0 en 2.11.1, 0.2.0 en 2.11.0), et garde le résultat en un seul rapport combiné : une partie par
+(0.8.0 depuis la 2.11.3, 0.7.0 en 2.11.2, 0.3.0 en 2.11.1, 0.2.0 en 2.11.0), et garde le résultat en un seul rapport combiné : une partie par
 cluster, des compteurs par cluster et au total, et les clusters qui n'ont pas
 pu être lus en entier montrés comme tels, jamais comptés comme conformes.
 
@@ -40,8 +40,40 @@ cluster (`NET-MTU-CONSISTENCY`, `RUNSTRATEGY-HA-GAP`,
 RBAC du compte d'audit à chaque mise à jour de harvester-reports (voir
 [Droits](#droits-ce-que-voit-un-lecteur)).
 
-Les rapports rangés par la 2.11.0 et la 2.11.1 s'ouvrent et se téléchargent
-comme avant. Rien n'est écrit sur les clusters.
+Depuis la 2.11.3 (harvester-reports 0.8.0), l'audit analyse aussi les
+hôtes : 76 règles, dont 23 sur les nœuds. Elles portent sur la surcharge
+(`HOST-CPU-OVERCOMMIT`, `HOST-MEM-OVERCOMMIT`, `HOST-RESERVED-LOW`,
+`HOST-NUMA-FIT`), le stockage (`HOST-ISCSI-INITIATOR-DUP`,
+`HOST-ISCSI-PATHS`, `HOST-MULTIPATH-PROFILE` avec les valeurs publiées par
+Pure Storage, `HOST-VENDOR-RULES-MISSING`, `HOST-DISK-ERRORS`,
+`HOST-DISK-SCHEDULER`, `LONGHORN-DISK-PRESSURE`), le réseau (`HOST-MTU`,
+`HOST-LINK`, `HOST-BOND-DEGRADED`, `HOST-NIC-ERRORS`), l'homogénéité
+(`HOST-CPU-MISMATCH`, `HOST-VERSION-SKEW`), les réglages
+(`HOST-CLOCKSOURCE`, `HOST-POWER-PROFILE`, `HOST-THP-HUGEPAGES`,
+`HOST-SWAP`, `HOST-KERNEL-ERRORS`) et l'heure (`HOST-NTP`). `NODE-HYGIENE`
+ne signale plus les écarts de noyau ou d'OS entre nœuds : c'est
+`HOST-VERSION-SKEW`, avec un constat par hôte.
+
+Chaque donnée d'hôte vient d'une de trois sources : l'API Kubernetes
+(nœuds, nœuds Longhorn, VMs en marche sur le nœud), les fichiers d'hôtes
+d'un paquet de support (supportconfig, fichiers OEM, journal du noyau) ou
+les métriques node-exporter de Prometheus. La console audite les clusters
+en direct par l'API seule, sans paquet de support ni adresse Prometheus.
+Six règles d'hôtes sont donc évaluées depuis la console :
+`HOST-CPU-OVERCOMMIT`, `HOST-MEM-OVERCOMMIT`, `HOST-RESERVED-LOW`,
+`LONGHORN-DISK-PRESSURE`, `HOST-CPU-MISMATCH` et `HOST-VERSION-SKEW`. Les
+dix-sept autres sont comptées non évaluables. Les règles réseau
+(`HOST-MTU`, `HOST-LINK`, `HOST-BOND-DEGRADED`, `HOST-NIC-ERRORS`) demandent
+les métriques node-exporter : sans elles, elles ne sont pas évaluables,
+même en ligne de commande avec un paquet. Pour évaluer les règles qui
+lisent les fichiers d'hôtes, joignez un paquet de support à un audit en
+direct depuis la [ligne de commande](#ligne-de-commande). L'analyse lit
+deux sortes de plus : réappliquez le RBAC (voir
+[Droits](#droits-ce-que-voit-un-lecteur)).
+
+Les rapports rangés par les versions précédentes s'ouvrent et se
+téléchargent comme avant : ils n'ont pas de données d'hôtes, et leur page
+HTML reste celle rangée à l'époque. Rien n'est écrit sur les clusters.
 
 ## Lancer un audit
 
@@ -86,7 +118,8 @@ Le cadre est isolé : aucun script n'y tourne (attribut `sandbox` sans
 elle-même). Depuis la 2.11.2, la page de harvester-reports a des onglets,
 des tris, des filtres et un panneau de VM, tous construits par son script.
 Dans la console, le script ne tourne pas : chaque section (Résumé,
-Constats, Machines virtuelles, Pilotes invités, Cluster, Collecte) est
+Constats, Machines virtuelles, Hôtes depuis la 2.11.3, Pilotes invités,
+Cluster, Collecte) est
 affichée l'une sous l'autre, avec la table des matières en tête. Vérifié
 sous Chromium et Firefox. Les onglets et les filtres marchent dans le HTML
 téléchargé. Les liens
@@ -97,7 +130,9 @@ Téléchargements : **HTML** (page autonome), **JSON** (toutes les données,
 version de schéma 1 de harvester-reports), **VMs (CSV)** et **Constats
 (CSV)**, tous deux avec une première colonne `cluster`, et depuis la 2.11.2
 **Pilotes (CSV)** (une ligne par pilote invité, les colonnes d'un CSV de
-pilotes de harvester-reports) pour un rapport qui porte ce fichier.
+pilotes de harvester-reports) et depuis la 2.11.3 **Hôtes (CSV)** (une
+ligne par hôte : capacité, réserves, versions et données lues pour lui),
+chacun pour un rapport qui porte ce fichier.
 
 ## Droits : ce que voit un lecteur
 
@@ -113,14 +148,22 @@ la console :
 harvester-reports liste chaque sorte d'objet dans tous les namespaces : VMs,
 instances de VM, migrations d'instances, l'objet KubeVirt, nœuds, demandes
 de volume, classes de stockage, attachements réseau, réglages et
-sauvegardes de VM de Harvester, configurations VLAN et réseaux de cluster,
-volumes et réglages Longhorn (facultatifs : Longhorn absent n'est pas une
-erreur), et pods (seulement ceux `kubevirt.io=virt-launcher`, réduits à
-leurs champs de placement) ; plus `get` sur les informations invitées de
-chaque VM en marche. Le rôle de `examples/rbac-readonly.yaml` du dépôt de
-harvester-reports accorde exactement cela :
+sauvegardes de VM de Harvester, configurations VLAN, réseaux de cluster et
+(2.11.3) états VLAN, volumes, réglages et (2.11.3) nœuds Longhorn
+(facultatifs : Longhorn absent n'est pas une erreur), et pods (seulement
+ceux `kubevirt.io=virt-launcher`, réduits à leurs champs de placement) ;
+plus `get` sur les informations invitées de chaque VM en marche. Une liste
+refusée donne une erreur de lecture partielle (`read_failed`, avec sa
+sorte) et rend non évaluables les règles qui en ont besoin ; elles ne sont
+jamais comptées conformes. Le fichier `examples/rbac-readonly.yaml` du dépôt de
+harvester-reports (version 0.8.0) accorde exactement cela, à un
+ServiceAccount, sur tout le cluster :
 
 ```yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: harvester-reports, namespace: default}
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata: {name: harvester-reports-readonly}
@@ -144,18 +187,26 @@ rules:
   resources: [settings, virtualmachinebackups]
   verbs: [get, list]
 - apiGroups: ["network.harvesterhci.io"]
-  resources: [vlanconfigs, clusternetworks]
+  resources: [vlanconfigs, clusternetworks, vlanstatuses]
   verbs: [get, list]
 - apiGroups: ["longhorn.io"]
-  resources: [volumes, settings]
+  resources: [volumes, settings, nodes]
   verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: harvester-reports-readonly}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: harvester-reports-readonly}
+subjects:
+- {kind: ServiceAccount, name: harvester-reports, namespace: default}
 ```
 
 **Réappliquez le RBAC à chaque mise à jour de harvester-reports.** Un rôle
 posé pour une version plus ancienne ne couvre pas les sortes ajoutées
 depuis : la vérification dit alors **droits partiels** et les nouvelles
 règles ne sont pas évaluables. Prenez le fichier de la version embarquée par
-la console (0.7.0 en 2.11.2).
+la console (0.8.0 en 2.11.3 : nœuds Longhorn et états VLAN sont nouveaux).
+Sans les nœuds Longhorn, `LONGHORN-DISK-PRESSURE` n'est pas évaluable.
 
 Une personne dont les droits s'arrêtent à certains namespaces ne peut pas les
 lister sur tout le cluster : la vérification dit **droits partiels**, le
@@ -178,7 +229,9 @@ sont toujours comptées non évaluables. **DRIVER-NOT-WHQL** lit la signature
 des pilotes, que seul porte un CSV de pilotes relevé dans l'invité : la
 console ne prend pas ce fichier, elle n'est donc pas évaluable non plus.
 **DRIVER-MIX** et **DRIVER-OUTDATED** ne sont évaluables que si les pilotes
-invités sont relevés.
+invités sont relevés. Depuis la 2.11.3, les dix-sept règles d'hôtes qui
+demandent les fichiers d'un paquet de support ou les métriques node-exporter
+sont toujours comptées non évaluables elles aussi (voir plus haut).
 
 ## Pilotes invités
 
@@ -228,7 +281,7 @@ pilotes de ce cluster ne sont pas relevés et le rapport porte
 `exec_forbidden` ; accordé en partie, l'outil relève là où il peut et dit
 les autres namespaces. Le rapport a alors une section **Pilotes invités**
 et un téléchargement **Pilotes (CSV)**. Quand seul le repli
-harvester-reports 0.1.0 est disponible (pas de roue 0.7.0), un audit avec
+harvester-reports 0.1.0 est disponible (pas de roue épinglée), un audit avec
 l'option est refusé avec cette raison : le repli ne sait pas relever les
 pilotes invités.
 
@@ -257,7 +310,7 @@ lancé par un non-administrateur ne retire jamais que ses propres rapports
 
 Les rapports sont rangés dans `<état>/reports/ar-<12 hex>/` (`meta.json`,
 `report.json`, `report.html`, `vms.csv`, `findings.csv`, `drivers.csv`
-depuis la 2.11.2, mode 0600,
+depuis la 2.11.2, `hosts.csv` depuis la 2.11.3, mode 0600,
 répertoire 0700). Ils sont écrits une fois et jamais rendus de nouveau : ce
 qui a été lu reste ce qui est montré, même après une mise à jour de
 harvester-reports. Un rapport de plus de 64 Mio n'est pas rangé
@@ -279,8 +332,9 @@ harvester-reports. Un rapport de plus de 64 Mio n'est pas rangé
 
 Une valeur hors bornes, ou d'un mauvais type, est ignorée : le défaut sert et
 un avertissement est écrit au journal. Un cluster dont le serveur d'API
-accepte les connexions mais ne répond jamais coûte jusqu'à quinze fois
-`kubectl_timeout_s` (une par sorte d'objet lue) : 15 minutes avec le défaut.
+accepte les connexions mais ne répond jamais coûte jusqu'à dix-sept fois
+`kubectl_timeout_s` (une par sorte d'objet lue depuis la 2.11.3) : 17 minutes
+avec le défaut.
 
 Seuils des règles : `<état>/reports-config.yaml`, au format de
 harvester-reports (`--config`), relu à chaque lancement. Un fichier invalide
@@ -314,7 +368,11 @@ les autres clusters du rapport n'en sont pas touchés.
 | `vm_parse_failed` | une VM n'a pas pu être analysée | vérifier sa définition |
 | `metrics_failed`, `metrics_timeout` | une requête Prometheus a échoué | pas employé par la console en 2.11.0 |
 | `bundle_no_yamls`, `bundle_file_unreadable` | paquet de support inutilisable | produire un nouveau paquet |
-| `kubectl_missing` | pas de kubectl là où tourne l'audit | l'installer dans l'image |
+| `host_files_unreadable` | une archive de nœud, un supportconfig ou un journal du noyau du paquet illisible | les règles d'hôtes qui en ont besoin ne sont pas évaluables pour ce nœud |
+| `host_files_unsafe` | un membre d'archive à chemin absolu ou avec `..`, refusé | produire un nouveau paquet |
+| `host_files_too_large` | une archive ou un fichier de nœud au-delà de sa taille limite, ignoré | produire un nouveau paquet, ou auditer sans lui |
+| `host_files_no_match` | aucun nœud du cluster ne correspond à un hôte du paquet | vérifier que le paquet vient de ce cluster |
+| `kubectl_missing` | pas de kubectl là où tourne l'audit (sur un hôte : absent du `PATH` de la commande) | l'installer dans l'image ; sur un hôte `sudo ./install.sh --install-kubectl` (dans `/usr/local/bin`) |
 | `config_invalid` | `reports-config.yaml` invalide | le corriger |
 | `audit_crashed` | la bibliothèque a échoué ; un rapport simplifié est rangé | relancer, lire le journal de la console |
 | `run_timeout` | plus long que `run_timeout_min` | auditer moins de clusters à la fois |
@@ -336,8 +394,9 @@ harvester-audit check  --cluster harv1 [--kubeconfig FICHIER] ... [--json] [--no
 harvester-audit run    --cluster harv1 [--kubeconfig FICHIER] --cluster harv2 ... \
                        [--no-guest] [--guest-drivers] [--config FICHIER] [--label TEXTE] [--out DIR] [--no-store]
 harvester-audit run    --bundle supportbundle.zip --cluster-name harv1
+harvester-audit run    --cluster harv1 [--kubeconfig FICHIER] --bundle supportbundle.zip [--guest-drivers] ...
 harvester-audit list   [--scope PORTEE] [--json]
-harvester-audit export --id ar-... --file report.html|report.json|vms.csv|findings.csv|drivers.csv --out FICHIER
+harvester-audit export --id ar-... --file report.html|report.json|vms.csv|findings.csv|drivers.csv|hosts.csv --out FICHIER
 harvester-audit delete --id ar-...
 ```
 
@@ -348,13 +407,36 @@ harvester-audit delete --id ar-...
   console s'en sert pour un kubeconfig qu'elle n'a pas pu résoudre). Il est
   refusé avec `--bundle` et pour un nom absent des `--cluster`.
 - `--guest-drivers` relève les pilotes invités (droit `pods/exec` ; refusé
-  avec `--bundle`).
+  avec un paquet seul).
 - `--out DIR` y écrit aussi les fichiers (vérifié avant toute
   lecture) ; `--no-store` (avec `--out`) ne garde rien dans le répertoire
   d'état.
-- `run --bundle` audite un paquet de support Harvester (zip ou répertoire)
-  hors ligne. En 2.11.0, les paquets de support s'auditent par la ligne de
-  commande seulement ; le dépôt par l'interface viendra plus tard.
+- `run --bundle` avec `--cluster-name` audite un paquet de support
+  Harvester (zip ou répertoire) hors ligne.
+- `run --cluster NOM --bundle FICHIER` (2.11.3) joint les fichiers d'hôtes
+  d'un paquet de support à un audit en direct : l'état vient du cluster, le
+  supportconfig, les fichiers OEM et le journal du noyau de chaque nœud du
+  paquet. Un seul `--cluster` (un paquet appartient à un cluster), pas de
+  `--cluster-name` (le cluster garde son nom) ni de `--failed` ; le paquet
+  doit exister et être lisible (vérifié avant toute lecture). Lancé en
+  root, l'outil passe d'abord sur le compte de la console : le paquet doit
+  alors être lisible par le groupe `harvester-ops` (par exemple
+  `chgrp harvester-ops FICHIER; chmod g+r FICHIER`). Le rapport note la source
+  `live+bundle`. Les règles réseau des hôtes demandent toujours les
+  métriques node-exporter. Un paquet dont aucun hôte ne correspond à un
+  nœud du cluster donne `host_files_no_match`. Le repli harvester-reports
+  0.1.0 ne sait pas le faire : l'audit est refusé avec cette raison.
+- Les paquets de support s'auditent par la ligne de commande seulement ; la
+  console n'audite que des clusters en direct (pas de dépôt par
+  l'interface).
+- Les nœuds d'un paquet se lisent trois à la fois. Posez
+  `HARVESTER_REPORTS_NODE_WORKERS` dans l'environnement de la commande pour
+  le changer (plus de mémoire, plus rapide sur un gros paquet). Lancé en
+  root, l'outil passe sur le compte de la console avec un environnement
+  propre et cette variable n'est pas gardée : lancez-le plutôt sous ce
+  compte, avec un `PATH` qui contient `/usr/local/bin` (le `secure_path`
+  de sudo sur SUSE l'omet, et `harvester-audit` et kubectl y sont),
+  `sudo -u harvester-ops env PATH=/usr/local/bin:/usr/bin:/bin HARVESTER_REPORTS_NODE_WORKERS=N harvester-audit run ...`.
 - Codes de sortie : 0 tous les clusters lus sans erreur ; 3 rapport rangé
   avec au moins une erreur ; 1 aucune lecture possible (rapport rangé quand
   même, sauf seuils invalides) ou rapport introuvable ; 2 usage invalide.
@@ -367,7 +449,7 @@ La roue est embarquée dans le paquet et épinglée par sa somme SHA-256 dans
 ligne avec `--hash`), et revérifiée à l'exécution contre les deux
 constantes en tête de `bin/lib/audit_reports.py` (une roue dont le nom ou la
 somme diffère n'est jamais importée). Pour passer à une nouvelle version,
-changer les trois, puis lancer `./package.sh` : il télécharge la roue depuis la release GitHub
+changer ces quatre valeurs (version et somme dans chaque fichier), puis lancer `./package.sh` : il télécharge la roue depuis la release GitHub
 (ou prend `HARVESTER_REPORTS_WHEEL=<fichier>`), vérifie la somme et refuse
 de construire au moindre écart. Rien n'est téléchargé quand la console
 tourne. Voir [Installation](installation.md).

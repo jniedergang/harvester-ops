@@ -1098,17 +1098,43 @@ evaluated; the report said so and was stored as **Not read**.
 
 The audit account was set up for an older harvester-reports. Its role lacks
 the kinds read since (VM instance migrations, volume claims, storage
-classes, backups, VLAN configs, cluster networks, Longhorn, launcher pods):
-each is a `Forbidden` and the rules that need it are not evaluable. Re-apply
-`examples/rbac-readonly.yaml` of the version the console embeds (0.7.0 in
-2.11.2) on every harvester-reports upgrade, and
+classes, backups, VLAN configs, cluster networks, Longhorn, launcher pods,
+and since 0.8.0 Longhorn nodes and VLAN statuses): each is a `Forbidden` and
+the rules that need it are not evaluable. Re-apply
+`examples/rbac-readonly.yaml` of the version the console embeds (0.8.0 in
+2.11.3) on every harvester-reports upgrade, and
 `examples/rbac-guest-drivers.yaml` if guest drivers are collected.
+
+### A combined audit crashes on a support bundle (`audit_crashed`)
+
+A corrupt or truncated support bundle can stop an audit with
+`--cluster NAME --bundle FILE`. Audit the cluster again without `--bundle`:
+the live state alone gives every rule except the host rules that read the
+bundle. Produce a new bundle for those.
+
+### A combined audit refuses the bundle
+
+`--bundle: not found or not readable by the console account`. Run as root,
+`harvester-audit` switches to the console account before reading anything:
+make the bundle readable by the `harvester-ops` group
+(`chgrp harvester-ops FILE; chmod g+r FILE`). The same switch drops
+`HARVESTER_REPORTS_NODE_WORKERS`: use (the `PATH` is needed where the
+`secure_path` of sudo leaves out `/usr/local/bin`, as on SUSE)
+`sudo -u harvester-ops env PATH=/usr/local/bin:/usr/bin:/bin HARVESTER_REPORTS_NODE_WORKERS=N harvester-audit run ...`.
+
+### A command-line audit says `kubectl_missing`
+
+`harvester-audit` found no kubectl in the `PATH` of the command. On a host,
+install it with `sudo ./install.sh --install-kubectl` (into
+`/usr/local/bin`), and give a `PATH` that has `/usr/local/bin` to a
+`sudo -u harvester-ops` command. Before 2.11.3 this case was reported as
+`cluster_unreachable`.
 
 ### An audit takes minutes on one cluster
 
 A cluster whose API server accepts the connection but never answers costs
-fifteen times `kubectl_timeout_s` (one per kind read: 15 minutes with the
-default 60 s) before it is reported `read_timeout`. Lower
+seventeen times `kubectl_timeout_s` (one per kind read since 2.11.3: 17
+minutes with the default 60 s) before it is reported `read_timeout`. Lower
 `kubectl_timeout_s` in `<state>/reports-settings.json` (10 s at least, read
 at each launch), or leave that cluster out. `run_timeout_min` (30) stops
 the whole action.

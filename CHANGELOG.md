@@ -4,6 +4,162 @@ All notable changes to this project will be documented here.
 Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This file summarises each minor release; per-patch detail lives in `git log`.
 
+## [2.11.3] - 2026-12-04 - harvester-reports 0.8.0, host analysis in audits
+
+### Changed
+- **harvester-reports 0.8.0** embedded instead of 0.7.0 (wheel of the
+  published v0.8.0 release, sha256 `3350352c...0ae88f13`, pinned in the four
+  usual places). 76 rules instead of 53: 23 rules about the hosts
+  (overallocation and reservations, iSCSI and multipath with a Pure Storage
+  profile, network, homogeneity, tuning, time). The library API is
+  unchanged; reports gain a hosts section, and reports stored before still
+  open (their HTML page is the one stored at the time). `NODE-HYGIENE` no
+  longer reports kernel or OS differences: `HOST-VERSION-SKEW` does, one
+  finding per host.
+- **The audit pre-check asks the two kinds added by 0.8.0**: `list` on
+  Longhorn nodes (`nodes.longhorn.io`) and VLAN statuses
+  (`vlanstatuses.network.harvesterhci.io`), by SelfSubjectAccessReview. The
+  kind-to-rules table was read again in the 0.8.0 source. From the console
+  (live audit, no support bundle, no Prometheus address), six host rules
+  are evaluated (`HOST-CPU-OVERCOMMIT`, `HOST-MEM-OVERCOMMIT`,
+  `HOST-RESERVED-LOW`, `LONGHORN-DISK-PRESSURE`, `HOST-CPU-MISMATCH`,
+  `HOST-VERSION-SKEW`); the seventeen that need host files of a support
+  bundle or node-exporter metrics are always counted not evaluable. A
+  refused Longhorn node list makes `LONGHORN-DISK-PRESSURE` not evaluable.
+  A refused Harvester setting list makes `HOST-CPU-OVERCOMMIT` not
+  evaluable, and a refused Longhorn setting list `LONGHORN-DISK-PRESSURE`:
+  their threshold comes from `overcommit-config` and
+  `storage-minimal-available-percentage`, and the library falls back to its
+  default without saying so.
+- Docs: the Reports page explains the host analysis, which sources each
+  host rule needs (the host network rules need node-exporter metrics and
+  are not evaluable otherwise), the RBAC example is the
+  `examples/rbac-readonly.yaml` of harvester-reports 0.8.0 (ServiceAccount,
+  ClusterRole, binding), and says again to re-apply it on every upgrade.
+  A refused list gives a partial read error (`read_failed`) and is never
+  counted as compliant. The capabilities download row names the Drivers
+  and Hosts CSV. Troubleshooting: a combined audit that crashes on a
+  corrupt bundle is run again without `--bundle`; a refused bundle.
+
+### Added
+- **`harvester-audit run --cluster NAME --bundle FILE`**: the host files of
+  a support bundle (supportconfig, OEM files, kernel log) added to a live
+  audit; the current state still comes from the cluster. One `--cluster`
+  only, no `--cluster-name`, no `--failed`, a bundle that exists and can be
+  read (checked before any read, refused with "not found or not readable by
+  the console account", path not repeated); `--guest-drivers` is allowed.
+  Run as root, the tool switches to the console account with a clean
+  environment (2.11.1, allowlist unchanged): the bundle must be readable by
+  the `harvester-ops` group, and `HARVESTER_REPORTS_NODE_WORKERS` is not
+  kept; give it with (a `PATH` with `/usr/local/bin`: the `secure_path` of
+  sudo on SUSE leaves it out)
+  `sudo -u harvester-ops env PATH=/usr/local/bin:/usr/bin:/bin HARVESTER_REPORTS_NODE_WORKERS=N harvester-audit run ...`.
+  In error messages the bundle path is masked as `<bundle>` (it was
+  `<kubeconfig>`). The report records the
+  source `live+bundle`. Refused with the 0.1.0 fallback. The console's own
+  audit stays live only (no bundle upload in the interface).
+- **Hosts (CSV)** download (`hosts.csv`, one line per host) for a report
+  that has it; `harvester-audit export --file hosts.csv` (listed in the
+  usage text).
+- Error codes `host_files_unreadable`, `host_files_unsafe`,
+  `host_files_too_large` and `host_files_no_match` kept as such (they were
+  reduced to `read_failed`) and explained in five languages.
+
+### Fixed
+- A command-line audit without kubectl in the `PATH` of the command
+  reports `kubectl_missing` and the cluster as not read (it was
+  `cluster_unreachable`, "the API server did not answer within 2 s"), seen
+  on the client VM with `sudo -u harvester-ops`.
+
+### Tests
+- `tests/api/test_reports_hosts_2113.py`: the pin in the four places; the
+  host rules split (6 live, 17 offline, 23 in all); the kind-to-rules table
+  for the new and changed kinds (Longhorn nodes, VLAN statuses, nodes, VM
+  instances, VMs, KubeVirt, VLAN configs); `NODE-HYGIENE` and
+  `HOST-VERSION-SKEW`; SelfSubjectAccessReview bodies for the two new
+  kinds and `partial_rights` when Longhorn nodes are refused; the four
+  `host_files_*` codes kept; the combined run (own and console kubeconfig,
+  with guest drivers, unreachable cluster: the bundle is never read), its
+  usage errors in a table, a missing or unreadable bundle refused without
+  printing its path, no kubectl in the `PATH` gives `kubectl_missing` and
+  state `error`, the bundle path masked as `<bundle>`, `hosts.csv` in
+  the usage text, Harvester and Longhorn settings refused (table rows), the 0.1.0 fallback refusal, the adapter passing both; the console
+  section never passing a bundle. With the real 0.8.0 wheel: 76 rules all
+  placed, kinds and optional kinds equal to the library's, error codes, the
+  17 offline host rules not evaluable when only the API is read (from a
+  synthetic four-host report made by 0.8.0), reports of 0.2.0 and of the
+  2.11.0 fixtures rendered with an empty Hosts section, `hosts.csv`, a host
+  and a driver named `=x` written `'=x` in `hosts.csv` and `drivers.csv`.
+- `tests/api/test_reports_hosts_routes_2113.py`: a console audit stores
+  `hosts.csv` and never passes `--bundle`; download headers; a report
+  without it (404, other files still served).
+- `tests/e2e/test_reports_hosts_2113.py` (Chromium and Firefox): the 0.8.0
+  report (four hosts, plus a cluster stored before 0.8.0) in the exact
+  sandboxed frame with the console's CSP: no script ran, every section
+  visible, the Hosts section with its four rows and its table of contents
+  link; **Hosts (CSV)** shown only when stored.
+- 2.11.0 to 2.11.2 tests updated: error code count, stored file lists,
+  kind table rows that gained host rules; the 0.7.0 table contract is
+  replaced by the 0.8.0 one.
+- Mutations, each caught: `VlanStatus` dropped from the kinds,
+  `LONGHORN-DISK-PRESSURE` dropped from Longhorn nodes, `HOST-NTP` counted
+  evaluable, the bundle not passed in combined mode, the one-cluster check
+  removed, `hosts.csv` not rendered, `host_files_*` codes dropped, bundle
+  existence not checked, combined mode allowed with the fallback, meta
+  source not set, the adapter passing the kubeconfig only, VM instances no
+  longer gating the host load rules, `hosts.csv` dropped from the store
+  or the download types, `allow-scripts` added to the frame, `hosts.csv`
+  dropped from the optional files, `HOST-CPU-OVERCOMMIT` dropped from
+  settings, `LONGHORN-DISK-PRESSURE` dropped from Longhorn settings, the
+  readability check removed, the bundle masked as `<kubeconfig>`, the
+  kubectl lookup removed, `kubectl_missing` counted `partial`.
+
+### Verified
+- harvester-reports 0.8.0: the wheel downloaded from the v0.8.0 release
+  has the pinned sha256; `make vendor-reports` checks it;
+  `pytest tests/api/test_reports_vendor_2110.py --live -k published`
+  passes; the real-wheel contract tests pass.
+- The 0.8.0 report with hosts read in the sandboxed frame without scripts
+  in Chromium and Firefox (browser tests).
+- On harv1 (Harvester v1.9.1, Kubernetes 1.36), from a console of this
+  release: the pre-check asks `list` on Longhorn nodes and VLAN statuses
+  and the administrator gets both, no warning. A service account bound to
+  the 0.7.0 read-only role gets `partial_rights` with the two kinds
+  refused and `LONGHORN-DISK-PRESSURE` not evaluable; its audit is stored
+  as partial with two `read_failed` errors, and the five other host rules
+  evaluated. With the 0.8.0 role re-applied the check is clean. The
+  administrator audit evaluates the six live host rules (17 VMs, one host),
+  serves `hosts.csv`, and shows the Hosts section in the console frame
+  with the **Hosts (CSV)** button.
+- A combined command-line audit with a real support bundle of harv1
+  (made through Harvester's SupportBundle, deleted afterwards): source
+  `live+bundle`, 17 of the 23 host rules evaluated (the four network
+  rules need node-exporter; no iSCSI and no power profile data on harv1),
+  the bundle path not stored. Run as root on node1, which has no console
+  account: refused with exit 77.
+- On the client VM (console installed by `install.sh`): run as root with a
+  bundle readable by its owner only, refused before any read with "not
+  found or not readable by the console account"; made readable by the
+  `harvester-ops` group, the root run completes, and the console-account
+  process has no `HARVESTER_REPORTS_NODE_WORKERS` (read in its
+  environment during the run). `sudo -u harvester-ops env PATH=...
+  HARVESTER_REPORTS_NODE_WORKERS=1 harvester-audit run ...` keeps the
+  variable and completes; without the `PATH` it lacked kubectl and said
+  the cluster was unreachable (fixed above).
+- The ingress-expose guard of a development console removed the shim
+  while a CAPHV test build ran on harv1 (`caphv-reads-traefik`) and put
+  it back once the published v0.10.1 was running again
+  (`removed-by-harvester`), both as console actions.
+
+### Not verified
+- `HARVESTER_REPORTS_NODE_WORKERS` is not set by the console: it only
+  matters when a bundle is read, which the console never does. Its effect
+  on memory and time was not measured (harv1 has one node).
+- The console's pre-check, unlike `run`, still reports a missing kubectl
+  as unreachable; the console image always has kubectl.
+- Combined audits of a bundle with several nodes, with iSCSI or with
+  node-exporter metrics were checked in tests only.
+
 ## [2.11.2] - 2026-12-03 - harvester-reports 0.7.0, guest drivers in audits, safer ingress-expose guard
 
 ### Changed
