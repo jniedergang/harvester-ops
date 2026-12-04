@@ -121,22 +121,44 @@ This file summarises each minor release; per-patch detail lives in `git log`.
   passes; the real-wheel contract tests pass.
 - The 0.8.0 report with hosts read in the sandboxed frame without scripts
   in Chromium and Firefox (browser tests).
-- `harvester-audit run` with the real 0.8.0 wheel against a simulated API
-  that serves the objects of the harvester-reports test bundle (synthetic,
-  four nodes): live only, exactly the six live host rules are evaluated
-  and 23 rules are not evaluable, as the pre-check predicts; with
-  `--bundle`, eighteen host rules are evaluated (the four network rules
-  and `HOST-POWER-PROFILE` stay not evaluable: no node-exporter, no
-  cpupower in the bundle); `hosts.csv` has one line per node.
+- On harv1 (Harvester v1.9.1, Kubernetes 1.36), from a console of this
+  release: the pre-check asks `list` on Longhorn nodes and VLAN statuses
+  and the administrator gets both, no warning. A service account bound to
+  the 0.7.0 read-only role gets `partial_rights` with the two kinds
+  refused and `LONGHORN-DISK-PRESSURE` not evaluable; its audit is stored
+  as partial with two `read_failed` errors, and the five other host rules
+  evaluated. With the 0.8.0 role re-applied the check is clean. The
+  administrator audit evaluates the six live host rules (17 VMs, one host),
+  serves `hosts.csv`, and shows the Hosts section in the console frame
+  with the **Hosts (CSV)** button.
+- A combined command-line audit with a real support bundle of harv1
+  (made through Harvester's SupportBundle, deleted afterwards): source
+  `live+bundle`, 17 of the 23 host rules evaluated (the four network
+  rules need node-exporter; no iSCSI and no power profile data on harv1),
+  the bundle path not stored. Run as root on node1, which has no console
+  account: refused with exit 77.
+- On the client VM (console installed by `install.sh`): run as root with a
+  bundle readable by its owner only, refused before any read with "not
+  found or not readable by the console account"; made readable by the
+  `harvester-ops` group, the root run completes, and the console-account
+  process has no `HARVESTER_REPORTS_NODE_WORKERS` (read in its
+  environment during the run). `sudo -u harvester-ops env PATH=...
+  HARVESTER_REPORTS_NODE_WORKERS=1 harvester-audit run ...` keeps the
+  variable and completes; without the `PATH` it lacked kubectl and said
+  the cluster was unreachable (fixed above).
+- The ingress-expose guard of a development console removed the shim
+  while a CAPHV test build ran on harv1 (`caphv-reads-traefik`) and put
+  it back once the published v0.10.1 was running again
+  (`removed-by-harvester`), both as console actions.
 
 ### Not verified
-- No audit against a real cluster in this release: the pre-check of the
-  two new kinds, a role set up for 0.7.0 (expected: `partial_rights` with
-  Longhorn nodes and VLAN statuses refused) and a combined audit with a
-  real support bundle remain to be run on harv1.
 - `HARVESTER_REPORTS_NODE_WORKERS` is not set by the console: it only
-  matters when a bundle is read, which the console never does. From the
-  command line it is read from the environment of the command.
+  matters when a bundle is read, which the console never does. Its effect
+  on memory and time was not measured (harv1 has one node).
+- The console's pre-check, unlike `run`, still reports a missing kubectl
+  as unreachable; the console image always has kubectl.
+- Combined audits of a bundle with several nodes, with iSCSI or with
+  node-exporter metrics were checked in tests only.
 
 ## [2.11.2] - 2026-12-03 - harvester-reports 0.7.0, guest drivers in audits, safer ingress-expose guard
 
