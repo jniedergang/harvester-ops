@@ -262,6 +262,22 @@ def test_combined_missing_bundle_refused_before_reading(env, tmp_path, listener,
     assert str(target) not in err and not log.exists() and not kubectl_calls(env)
 
 
+def test_run_without_kubectl_says_kubectl_missing(env, tmp_path, listener, bundle):
+    """Vu en réel sur le poste client (2.11.3) : sans kubectl dans le PATH
+    (`sudo -u` de SUSE n'a pas /usr/local/bin), le cluster était déclaré
+    injoignable ; il est maintenant `kubectl_missing`, sans rien lire."""
+    log = tmp_path / "lib.log"
+    kc = kcfile(tmp_path, "a", listener, log=str(log))
+    empty = tmp_path / "nobin"
+    empty.mkdir()
+    rc, out, _err = run(dict(env, PATH=str(empty)), "run", "--cluster", "h1", "--kubeconfig", kc,
+                        "--bundle", str(bundle))
+    assert rc == 1
+    e = json.loads(out)["summary"]["clusters"][0]["errors"][0]
+    assert e["code"] == "kubectl_missing" and "kubectl" in e["message"] and not log.exists()
+    assert json.loads(out)["summary"]["clusters"][0]["state"] == "error"
+
+
 def test_usage_lists_hosts_csv():
     """Revue 2.11.3 m-4 : l'aide de `export` cite hosts.csv, comme les choix."""
     doc = (ROOT / "bin" / "harvester-audit.py").read_text().split('"""')[1]

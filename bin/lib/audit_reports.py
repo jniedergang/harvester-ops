@@ -511,7 +511,8 @@ def cluster_state(c):
     if not errs:
         return "ok"
     if not c.get("vms"):
-        if any(e.get("code") in CONSOLE_CODES for e in errs):
+        # kubectl_missing : rien n'a pu être lu (2.11.3)
+        if any(e.get("code") in CONSOLE_CODES or e.get("code") == "kubectl_missing" for e in errs):
             return "error"
         if any(e.get("code") in ("read_failed", "read_timeout") and e.get("kind") in (None, VM_KIND)
                for e in errs):

@@ -1172,8 +1172,17 @@ d'hôtes qui lisent le paquet. Produisez un nouveau paquet pour celles-là.
 root, `harvester-audit` passe sur le compte de la console avant toute
 lecture : rendez le paquet lisible par le groupe `harvester-ops`
 (`chgrp harvester-ops FICHIER; chmod g+r FICHIER`). Le même passage retire
-`HARVESTER_REPORTS_NODE_WORKERS` : employez
-`sudo -u harvester-ops env HARVESTER_REPORTS_NODE_WORKERS=N harvester-audit run ...`.
+`HARVESTER_REPORTS_NODE_WORKERS` : employez (le `PATH` est nécessaire là
+où le `secure_path` de sudo omet `/usr/local/bin`, comme sur SUSE)
+`sudo -u harvester-ops env PATH=/usr/local/bin:/usr/bin:/bin HARVESTER_REPORTS_NODE_WORKERS=N harvester-audit run ...`.
+
+### Un audit en ligne de commande dit `kubectl_missing`
+
+`harvester-audit` n'a trouvé aucun kubectl dans le `PATH` de la commande.
+Sur un hôte, installez-le par `sudo ./install.sh --install-kubectl` (dans
+`/usr/local/bin`), et donnez un `PATH` qui contient `/usr/local/bin` à une
+commande `sudo -u harvester-ops`. Avant la 2.11.3, ce cas était rapporté
+`cluster_unreachable`.
 
 ### Un audit prend des minutes sur un cluster
 

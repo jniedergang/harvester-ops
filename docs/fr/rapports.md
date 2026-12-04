@@ -372,7 +372,7 @@ les autres clusters du rapport n'en sont pas touchés.
 | `host_files_unsafe` | un membre d'archive à chemin absolu ou avec `..`, refusé | produire un nouveau paquet |
 | `host_files_too_large` | une archive ou un fichier de nœud au-delà de sa taille limite, ignoré | produire un nouveau paquet, ou auditer sans lui |
 | `host_files_no_match` | aucun nœud du cluster ne correspond à un hôte du paquet | vérifier que le paquet vient de ce cluster |
-| `kubectl_missing` | pas de kubectl là où tourne l'audit | l'installer dans l'image |
+| `kubectl_missing` | pas de kubectl là où tourne l'audit (sur un hôte : absent du `PATH` de la commande) | l'installer dans l'image ; sur un hôte `sudo ./install.sh --install-kubectl` (dans `/usr/local/bin`) |
 | `config_invalid` | `reports-config.yaml` invalide | le corriger |
 | `audit_crashed` | la bibliothèque a échoué ; un rapport simplifié est rangé | relancer, lire le journal de la console |
 | `run_timeout` | plus long que `run_timeout_min` | auditer moins de clusters à la fois |
@@ -434,8 +434,9 @@ harvester-audit delete --id ar-...
   le changer (plus de mémoire, plus rapide sur un gros paquet). Lancé en
   root, l'outil passe sur le compte de la console avec un environnement
   propre et cette variable n'est pas gardée : lancez-le plutôt sous ce
-  compte,
-  `sudo -u harvester-ops env HARVESTER_REPORTS_NODE_WORKERS=N harvester-audit run ...`.
+  compte, avec un `PATH` qui contient `/usr/local/bin` (le `secure_path`
+  de sudo sur SUSE l'omet, et `harvester-audit` et kubectl y sont),
+  `sudo -u harvester-ops env PATH=/usr/local/bin:/usr/bin:/bin HARVESTER_REPORTS_NODE_WORKERS=N harvester-audit run ...`.
 - Codes de sortie : 0 tous les clusters lus sans erreur ; 3 rapport rangé
   avec au moins une erreur ; 1 aucune lecture possible (rapport rangé quand
   même, sauf seuils invalides) ou rapport introuvable ; 2 usage invalide.

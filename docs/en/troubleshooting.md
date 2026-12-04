@@ -1118,8 +1118,17 @@ bundle. Produce a new bundle for those.
 `harvester-audit` switches to the console account before reading anything:
 make the bundle readable by the `harvester-ops` group
 (`chgrp harvester-ops FILE; chmod g+r FILE`). The same switch drops
-`HARVESTER_REPORTS_NODE_WORKERS`: use
-`sudo -u harvester-ops env HARVESTER_REPORTS_NODE_WORKERS=N harvester-audit run ...`.
+`HARVESTER_REPORTS_NODE_WORKERS`: use (the `PATH` is needed where the
+`secure_path` of sudo leaves out `/usr/local/bin`, as on SUSE)
+`sudo -u harvester-ops env PATH=/usr/local/bin:/usr/bin:/bin HARVESTER_REPORTS_NODE_WORKERS=N harvester-audit run ...`.
+
+### A command-line audit says `kubectl_missing`
+
+`harvester-audit` found no kubectl in the `PATH` of the command. On a host,
+install it with `sudo ./install.sh --install-kubectl` (into
+`/usr/local/bin`), and give a `PATH` that has `/usr/local/bin` to a
+`sudo -u harvester-ops` command. Before 2.11.3 this case was reported as
+`cluster_unreachable`.
 
 ### An audit takes minutes on one cluster
 

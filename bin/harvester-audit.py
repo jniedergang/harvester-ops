@@ -382,6 +382,10 @@ def _audit_all(args, conf):
         step(sid, "running", "starting")
         if c.get("failed"):
             d = ar.failed_cluster(c["name"], c["failed"], c["failed"].replace("_", " "))
+        elif not c.get("bundle") and shutil.which("kubectl", path=_kubectl_env()["PATH"]) is None:
+            # 2.11.3 (vu sur un hôte client) : sans kubectl, la sonde ne lit
+            # pas l'adresse du serveur et le disait injoignable
+            d = ar.failed_cluster(c["name"], "kubectl_missing", "no kubectl in the PATH of the command")
         elif not c.get("bundle") and not reachable(c["kc"]):
             d = ar.failed_cluster(c["name"], "cluster_unreachable", "the API server did not answer within 2 s")
         else:

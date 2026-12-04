@@ -51,8 +51,9 @@ This file summarises each minor release; per-patch detail lives in `git log`.
   Run as root, the tool switches to the console account with a clean
   environment (2.11.1, allowlist unchanged): the bundle must be readable by
   the `harvester-ops` group, and `HARVESTER_REPORTS_NODE_WORKERS` is not
-  kept; give it with
-  `sudo -u harvester-ops env HARVESTER_REPORTS_NODE_WORKERS=N harvester-audit run ...`.
+  kept; give it with (a `PATH` with `/usr/local/bin`: the `secure_path` of
+  sudo on SUSE leaves it out)
+  `sudo -u harvester-ops env PATH=/usr/local/bin:/usr/bin:/bin HARVESTER_REPORTS_NODE_WORKERS=N harvester-audit run ...`.
   In error messages the bundle path is masked as `<bundle>` (it was
   `<kubeconfig>`). The report records the
   source `live+bundle`. Refused with the 0.1.0 fallback. The console's own
@@ -64,6 +65,12 @@ This file summarises each minor release; per-patch detail lives in `git log`.
   `host_files_too_large` and `host_files_no_match` kept as such (they were
   reduced to `read_failed`) and explained in five languages.
 
+### Fixed
+- A command-line audit without kubectl in the `PATH` of the command
+  reports `kubectl_missing` and the cluster as not read (it was
+  `cluster_unreachable`, "the API server did not answer within 2 s"), seen
+  on the client VM with `sudo -u harvester-ops`.
+
 ### Tests
 - `tests/api/test_reports_hosts_2113.py`: the pin in the four places; the
   host rules split (6 live, 17 offline, 23 in all); the kind-to-rules table
@@ -74,7 +81,8 @@ This file summarises each minor release; per-patch detail lives in `git log`.
   `host_files_*` codes kept; the combined run (own and console kubeconfig,
   with guest drivers, unreachable cluster: the bundle is never read), its
   usage errors in a table, a missing or unreadable bundle refused without
-  printing its path, the bundle path masked as `<bundle>`, `hosts.csv` in
+  printing its path, no kubectl in the `PATH` gives `kubectl_missing` and
+  state `error`, the bundle path masked as `<bundle>`, `hosts.csv` in
   the usage text, Harvester and Longhorn settings refused (table rows), the 0.1.0 fallback refusal, the adapter passing both; the console
   section never passing a bundle. With the real 0.8.0 wheel: 76 rules all
   placed, kinds and optional kinds equal to the library's, error codes, the
@@ -103,7 +111,8 @@ This file summarises each minor release; per-patch detail lives in `git log`.
   or the download types, `allow-scripts` added to the frame, `hosts.csv`
   dropped from the optional files, `HOST-CPU-OVERCOMMIT` dropped from
   settings, `LONGHORN-DISK-PRESSURE` dropped from Longhorn settings, the
-  readability check removed, the bundle masked as `<kubeconfig>`.
+  readability check removed, the bundle masked as `<kubeconfig>`, the
+  kubectl lookup removed, `kubectl_missing` counted `partial`.
 
 ### Verified
 - harvester-reports 0.8.0: the wheel downloaded from the v0.8.0 release

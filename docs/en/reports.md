@@ -351,7 +351,7 @@ read error; the other clusters of the report are not affected.
 | `host_files_unsafe` | an archive member with an absolute path or `..`, refused | produce a new bundle |
 | `host_files_too_large` | a node archive or file above its size limit, skipped | produce a new bundle, or audit without it |
 | `host_files_no_match` | no node of the cluster matches a host of the bundle | check that the bundle comes from this cluster |
-| `kubectl_missing` | no kubectl where the audit runs | install it in the image |
+| `kubectl_missing` | no kubectl where the audit runs (on a host: not in the `PATH` of the command) | install it in the image; on a host `sudo ./install.sh --install-kubectl` (into `/usr/local/bin`) |
 | `config_invalid` | `reports-config.yaml` is invalid | correct it |
 | `audit_crashed` | the library failed; a simplified report is stored | run again, read the console log |
 | `run_timeout` | longer than `run_timeout_min` | audit fewer clusters at once |
@@ -410,8 +410,10 @@ harvester-audit delete --id ar-...
   `HARVESTER_REPORTS_NODE_WORKERS` in the environment of the command to
   change it (more memory, faster on large bundles). Run as root, the tool
   switches to the console account with a clean environment and this
-  variable is not kept: run it as that account instead,
-  `sudo -u harvester-ops env HARVESTER_REPORTS_NODE_WORKERS=N harvester-audit run ...`.
+  variable is not kept: run it as that account instead, with a `PATH`
+  that has `/usr/local/bin` (the `secure_path` of sudo on SUSE leaves it
+  out, and `harvester-audit` and kubectl are there),
+  `sudo -u harvester-ops env PATH=/usr/local/bin:/usr/bin:/bin HARVESTER_REPORTS_NODE_WORKERS=N harvester-audit run ...`.
 - Exit codes: 0 every cluster read without error; 3 report stored with at
   least one error; 1 nothing could be read (report stored anyway, except
   for invalid thresholds) or report not found; 2 invalid usage.
