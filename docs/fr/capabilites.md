@@ -5459,7 +5459,7 @@ surcharge des nœuds ; les trois règles Prometheus ne sont pas évaluables).
 | Audit d'un paquet de support Harvester, hors ligne | - | `harvester-audit run --bundle FICHIER --cluster-name NOM` |
 | Audit en direct avec les fichiers d'hôtes d'un paquet de support (2.11.3) | - | `harvester-audit run --cluster NOM --bundle FICHIER` |
 | Lire un rapport (cadre isolé sans script), compteurs par cluster | Rapports > rapport | `harvester-audit export` |
-| Télécharger HTML, JSON, CSV des VMs et des constats (colonne `cluster`) | page du rapport | `export --file ...`, `run --out DIR` |
+| Télécharger HTML, JSON, CSV des VMs, des constats, des pilotes (Drivers, 2.11.2) et des hôtes (Hosts, 2.11.3) (colonne `cluster`) | page du rapport | `export --file ...`, `run --out DIR` |
 | Lister, filtrer par ensemble de clusters | Rapports | `harvester-audit list [--scope]` |
 | Supprimer (administrateurs, action suivie) | page du rapport | `harvester-audit delete` |
 | Rétention (20 par ensemble de clusters et par auteur, 200 au total), limites, seuils | `<état>/reports-settings.json`, `<état>/reports-config.yaml` (sans redémarrage) | mêmes fichiers |

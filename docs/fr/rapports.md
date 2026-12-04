@@ -153,8 +153,9 @@ sauvegardes de VM de Harvester, configurations VLAN, réseaux de cluster et
 (facultatifs : Longhorn absent n'est pas une erreur), et pods (seulement
 ceux `kubevirt.io=virt-launcher`, réduits à leurs champs de placement) ;
 plus `get` sur les informations invitées de chaque VM en marche. Une liste
-refusée rend non évaluables les règles qui en ont besoin, jamais une erreur
-de l'audit. Le fichier `examples/rbac-readonly.yaml` du dépôt de
+refusée donne une erreur de lecture partielle (`read_failed`, avec sa
+sorte) et rend non évaluables les règles qui en ont besoin ; elles ne sont
+jamais comptées conformes. Le fichier `examples/rbac-readonly.yaml` du dépôt de
 harvester-reports (version 0.8.0) accorde exactement cela, à un
 ServiceAccount, sur tout le cluster :
 
@@ -417,7 +418,10 @@ harvester-audit delete --id ar-...
   supportconfig, les fichiers OEM et le journal du noyau de chaque nœud du
   paquet. Un seul `--cluster` (un paquet appartient à un cluster), pas de
   `--cluster-name` (le cluster garde son nom) ni de `--failed` ; le paquet
-  doit exister (vérifié avant toute lecture). Le rapport note la source
+  doit exister et être lisible (vérifié avant toute lecture). Lancé en
+  root, l'outil passe d'abord sur le compte de la console : le paquet doit
+  alors être lisible par le groupe `harvester-ops` (par exemple
+  `chgrp harvester-ops FICHIER; chmod g+r FICHIER`). Le rapport note la source
   `live+bundle`. Les règles réseau des hôtes demandent toujours les
   métriques node-exporter. Un paquet dont aucun hôte ne correspond à un
   nœud du cluster donne `host_files_no_match`. Le repli harvester-reports
@@ -427,7 +431,11 @@ harvester-audit delete --id ar-...
   l'interface).
 - Les nœuds d'un paquet se lisent trois à la fois. Posez
   `HARVESTER_REPORTS_NODE_WORKERS` dans l'environnement de la commande pour
-  le changer (plus de mémoire, plus rapide sur un gros paquet).
+  le changer (plus de mémoire, plus rapide sur un gros paquet). Lancé en
+  root, l'outil passe sur le compte de la console avec un environnement
+  propre et cette variable n'est pas gardée : lancez-le plutôt sous ce
+  compte,
+  `sudo -u harvester-ops env HARVESTER_REPORTS_NODE_WORKERS=N harvester-audit run ...`.
 - Codes de sortie : 0 tous les clusters lus sans erreur ; 3 rapport rangé
   avec au moins une erreur ; 1 aucune lecture possible (rapport rangé quand
   même, sauf seuils invalides) ou rapport introuvable ; 2 usage invalide.

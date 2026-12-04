@@ -206,11 +206,14 @@ def available():
 # ---------------------------------------------------------------------------
 
 def _scrub(text, secrets=()):
-    """Texte d'erreur montrable : chemins remis masqués, une ligne, borné."""
+    """Texte d'erreur montrable : chemins remis masqués, une ligne, borné.
+    `secrets` : chemins (masqués `<kubeconfig>`) ou couples (chemin, masque)
+    (revue 2.11.3 m-8 : le paquet de support devient `<bundle>`)."""
     text = " ".join(str(text or "").split())
     for s in secrets or ():
-        if s:
-            text = text.replace(str(s), "<kubeconfig>")
+        path, mask = s if isinstance(s, tuple) else (s, "<kubeconfig>")
+        if path:
+            text = text.replace(str(path), mask)
     return text[:MESSAGE_MAX]
 
 
@@ -250,7 +253,7 @@ def audit_cluster(name, kubeconfig=None, bundle=None, guest=True, config=None, t
     point 373 B) : état du cluster par l'API, fichiers d'hôtes du paquet ;
     la source reste `live`."""
     notify = progress or (lambda step, message: None)
-    secrets = [p for p in (kubeconfig, bundle, config) if p]
+    secrets = [p for p in (kubeconfig, (bundle, "<bundle>") if bundle else None, config) if p]
     lib = _lib()
     if lib is None:
         if _pyz() is None:
@@ -649,15 +652,19 @@ KIND_RULES = {"VirtualMachine": VM_RULES + HOST_LOAD_RULES + ("HOST-CPU-MISMATCH
               "Node": ("NODE-OVERCOMMIT", "VM-MIGRATION-TARGETS", "CPU-MODEL-NOT-PORTABLE", "CLUSTER-N1-HEADROOM",
                        "NODE-HYGIENE") + HOST_LIVE_RULES,
               "NetworkAttachmentDefinition": ("NAD-CONTAINER-IF", "NET-MTU-CONSISTENCY"),
+              # revue 2.11.3 m-2 : HOST-CPU-OVERCOMMIT prend son seuil dans
+              # overcommit-config et LONGHORN-DISK-PRESSURE dans
+              # storage-minimal-available-percentage ; illisibles, la
+              # bibliothèque retombe sur sa valeur par défaut sans le dire
               "Setting": ("NODE-OVERCOMMIT", "WIN-RESERVED-MEMORY", "MIGRATION-NETWORK",
                           "UPGRADE-MIGRATION-FAILURE-POLICY", "CLUSTER-RESILIENCE-SETTINGS", "BACKUP-COVERAGE",
-                          "NO-STORAGE-NETWORK"),
+                          "NO-STORAGE-NETWORK", "HOST-CPU-OVERCOMMIT"),
               "VirtualMachineInstanceMigration": ("MIGRATION-FAILURE-HISTORY",),
               "PersistentVolumeClaim": STORAGE_RULES,
               "StorageClass": STORAGE_RULES,
               "VirtualMachineBackup": ("BACKUP-COVERAGE", "SNAPSHOT-ACCUMULATION"),
               "LonghornVolume": ("LONGHORN-REDUNDANCY",),
-              "LonghornSetting": ("LONGHORN-REDUNDANCY",),
+              "LonghornSetting": ("LONGHORN-REDUNDANCY", "LONGHORN-DISK-PRESSURE"),
               "VlanConfig": ("NET-MTU-CONSISTENCY",),
               "ClusterNetwork": (),
               "LauncherPod": ("VM-MIGRATION-TARGETS",) + DRIVER_RULES,

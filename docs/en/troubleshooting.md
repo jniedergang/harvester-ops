@@ -1105,6 +1105,22 @@ the rules that need it are not evaluable. Re-apply
 2.11.3) on every harvester-reports upgrade, and
 `examples/rbac-guest-drivers.yaml` if guest drivers are collected.
 
+### A combined audit crashes on a support bundle (`audit_crashed`)
+
+A corrupt or truncated support bundle can stop an audit with
+`--cluster NAME --bundle FILE`. Audit the cluster again without `--bundle`:
+the live state alone gives every rule except the host rules that read the
+bundle. Produce a new bundle for those.
+
+### A combined audit refuses the bundle
+
+`--bundle: not found or not readable by the console account`. Run as root,
+`harvester-audit` switches to the console account before reading anything:
+make the bundle readable by the `harvester-ops` group
+(`chgrp harvester-ops FILE; chmod g+r FILE`). The same switch drops
+`HARVESTER_REPORTS_NODE_WORKERS`: use
+`sudo -u harvester-ops env HARVESTER_REPORTS_NODE_WORKERS=N harvester-audit run ...`.
+
 ### An audit takes minutes on one cluster
 
 A cluster whose API server accepts the connection but never answers costs

@@ -10,7 +10,7 @@
     harvester-audit run    --bundle CHEMIN --cluster-name NOM [...]
     harvester-audit run    --cluster NOM [--kubeconfig F] --bundle CHEMIN [...]
     harvester-audit list   [--scope SCOPE_ID] [--json]
-    harvester-audit export --id ar-... --file report.html|report.json|vms.csv|findings.csv|drivers.csv --out F
+    harvester-audit export --id ar-... --file report.html|report.json|vms.csv|findings.csv|drivers.csv|hosts.csv --out F
     harvester-audit delete --id ar-... [--action-id=<action>]
 
 `--kubeconfig` suit le `--cluster` qui le précède ; sans lui, le kubeconfig
@@ -464,9 +464,11 @@ def cmd_run(args):
         if not combined and not args.cluster_name:
             raise SystemExit("--bundle needs --cluster-name, or one --cluster to add the host files of the "
                              "bundle to a live audit")
-        if not os.path.exists(args.bundle):
-            # le chemin n'est pas répété : la sortie peut finir dans un journal
-            raise SystemExit("--bundle: no such file or directory")
+        if not os.path.exists(args.bundle) or not os.access(args.bundle, os.R_OK):
+            # le chemin n'est pas répété : la sortie peut finir dans un journal ;
+            # lancé en root, l'outil passe sur le compte de la console, qui
+            # doit pouvoir lire le paquet (revue 2.11.3)
+            raise SystemExit("--bundle: not found or not readable by the console account")
         names = [c["name"] for c in args.clusters] if combined else [args.cluster_name]
     else:
         if not args.clusters:

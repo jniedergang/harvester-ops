@@ -141,8 +141,9 @@ settings and VM backups, VLAN configs, cluster networks and (2.11.3) VLAN
 statuses, Longhorn volumes, settings and (2.11.3) nodes (optional: absent
 Longhorn is not an error), and pods (only the `kubevirt.io=virt-launcher`
 ones, reduced to their scheduling fields); plus `get` on the guest OS
-information of each running VM. A refused list gives "not evaluable" for
-the rules that need it, never an error of the audit. The file
+information of each running VM. A refused list gives a partial read error
+(`read_failed`, with its kind) and makes the rules that need it not
+evaluable; they are never counted as compliant. The file
 `examples/rbac-readonly.yaml` of the harvester-reports repository (version
 0.8.0) grants exactly that, to a ServiceAccount, cluster-wide:
 
@@ -395,7 +396,10 @@ harvester-audit delete --id ar-...
   the supportconfig, OEM files and kernel log of each node from the bundle.
   Only one `--cluster` (a bundle belongs to one cluster), no
   `--cluster-name` (the cluster keeps its name) and no `--failed`; the
-  bundle must exist (checked before any read). The report records the
+  bundle must exist and be readable (checked before any read). Run as
+  root, the tool switches to the console account first: the bundle must
+  then be readable by the `harvester-ops` group (for example
+  `chgrp harvester-ops FILE; chmod g+r FILE`). The report records the
   source `live+bundle`. The host network rules still need node-exporter
   metrics. A bundle whose hosts match no node of the cluster gives
   `host_files_no_match`. The harvester-reports 0.1.0 fallback cannot do
@@ -404,7 +408,10 @@ harvester-audit delete --id ar-...
   audits live clusters only (no upload in the interface).
 - The nodes of a bundle are read three at a time. Set
   `HARVESTER_REPORTS_NODE_WORKERS` in the environment of the command to
-  change it (more memory, faster on large bundles).
+  change it (more memory, faster on large bundles). Run as root, the tool
+  switches to the console account with a clean environment and this
+  variable is not kept: run it as that account instead,
+  `sudo -u harvester-ops env HARVESTER_REPORTS_NODE_WORKERS=N harvester-audit run ...`.
 - Exit codes: 0 every cluster read without error; 3 report stored with at
   least one error; 1 nothing could be read (report stored anyway, except
   for invalid thresholds) or report not found; 2 invalid usage.

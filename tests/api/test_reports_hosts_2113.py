@@ -35,6 +35,12 @@ combiné non refusé en repli 0.1.0 -> test_combined_refused_in_the_010_fallback
 échoue ; adaptateur qui ne transmet que le kubeconfig ->
 test_audit_cluster_passes_both échoue ; HOST_LOAD_RULES retirées de la
 sorte VMI -> test_not_evaluable_hosts[vmi refused] échoue.
+Revue 2.11.3 : HOST-CPU-OVERCOMMIT retiré de Setting ->
+test_not_evaluable_hosts[settings refused] échoue ; LONGHORN-DISK-PRESSURE
+retiré de LonghornSetting -> [longhorn settings refused] échoue ; contrôle de
+lisibilité du paquet retiré -> test_combined_missing_bundle_refused_before_reading
+[unreadable] échoue ; paquet masqué `<kubeconfig>` ->
+test_bundle_path_masked_as_bundle échoue.
 """
 
 import json
@@ -108,6 +114,12 @@ def test_host_rules_split():
      {"MIGRATION-BANDWIDTH", "WIN-VBS-NESTED", "CPU-MODEL-NOT-PORTABLE", "EVICTION-STRATEGY-NONE",
       "VM-MIGRATION-TARGETS", "HOST-CPU-MISMATCH"}),
     ("vlan config refused", dict(ALL, VlanConfig=False), {"NET-MTU-CONSISTENCY"}),
+    # revue 2.11.3 m-2 : le seuil vient du réglage quand il est lisible, sinon
+    # de la valeur par défaut ; un repli silencieux compte comme non évaluable
+    ("settings refused", dict(ALL, Setting=False),
+     {"NODE-OVERCOMMIT", "WIN-RESERVED-MEMORY", "MIGRATION-NETWORK", "UPGRADE-MIGRATION-FAILURE-POLICY",
+      "CLUSTER-RESILIENCE-SETTINGS", "BACKUP-COVERAGE", "NO-STORAGE-NETWORK", "HOST-CPU-OVERCOMMIT"}),
+    ("longhorn settings refused", dict(ALL, LonghornSetting=False), {"LONGHORN-REDUNDANCY", "LONGHORN-DISK-PRESSURE"}),
 ])
 def test_not_evaluable_hosts(label, can, missing):
     assert set(ar.not_evaluable(can, guest=True, drivers=True)) == missing | BASE
@@ -231,13 +243,57 @@ def test_combined_usage(env, tmp_path, bundle, label, extra, needle):
     assert out == "" and not kubectl_calls(env)
 
 
-def test_combined_missing_bundle_refused_before_reading(env, tmp_path, listener):
+@pytest.mark.parametrize("label", ["missing", "unreadable"])
+def test_combined_missing_bundle_refused_before_reading(env, tmp_path, listener, label):
+    """Revue 2.11.3 (important) : lancé en root, l'outil passe sur le compte
+    de la console ; un paquet qu'il ne peut pas lire est refusé comme un
+    paquet absent, avant toute lecture et sans répéter le chemin."""
+    import os
     log = tmp_path / "lib.log"
     kc = kcfile(tmp_path, "a", listener, log=str(log))
-    missing = tmp_path / "no-such-bundle.zip"
-    rc, out, err = run(env, "run", "--cluster", "h1", "--kubeconfig", kc, "--bundle", str(missing))
-    assert rc == 2 and "--bundle: no such file or directory" in err, err
-    assert str(missing) not in err and not log.exists() and not kubectl_calls(env)
+    target = tmp_path / "no-such-bundle.zip"
+    if label == "unreadable":
+        if os.geteuid() == 0:
+            pytest.skip("root reads everything")
+        target.write_bytes(b"PK")
+        target.chmod(0)
+    rc, out, err = run(env, "run", "--cluster", "h1", "--kubeconfig", kc, "--bundle", str(target))
+    assert rc == 2 and "--bundle: not found or not readable by the console account" in err, err
+    assert str(target) not in err and not log.exists() and not kubectl_calls(env)
+
+
+def test_usage_lists_hosts_csv():
+    """Revue 2.11.3 m-4 : l'aide de `export` cite hosts.csv, comme les choix."""
+    doc = (ROOT / "bin" / "harvester-audit.py").read_text().split('"""')[1]
+    line = next(x for x in doc.splitlines() if "harvester-audit export" in x)
+    assert "hosts.csv" in line and "drivers.csv" in line
+
+
+def test_bundle_path_masked_as_bundle(tmp_path, monkeypatch):
+    """Revue 2.11.3 m-8 : le chemin du paquet est masqué `<bundle>`, celui du
+    kubeconfig `<kubeconfig>`."""
+    bundle = tmp_path / "sb.zip"
+    bundle.write_bytes(b"PK")
+    kc = tmp_path / "kc"
+    kc.write_text("x")
+
+    class Res:
+        def to_dict(self):
+            return {"clusters": [{"name": "x", "source": "live", "vms": [], "errors": [
+                {"code": "host_files_unreadable", "message": f"cannot open {bundle} with {kc}",
+                 "target": str(bundle)}]}]}
+
+    class Lib:
+        ConfigError = type("ConfigError", (Exception,), {})
+        HarvesterReportsError = type("HarvesterReportsError", (Exception,), {})
+
+        @staticmethod
+        def audit(**kw):
+            return Res()
+    monkeypatch.setattr(ar, "_lib", lambda: Lib)
+    d = ar.audit_cluster("x", kubeconfig=str(kc), bundle=str(bundle))
+    assert d["errors"][0]["message"] == "cannot open <bundle> with <kubeconfig>"
+    assert d["errors"][0]["target"] == "<bundle>"
 
 
 def test_combined_refused_in_the_010_fallback(env, tmp_path, listener, bundle):
@@ -381,3 +437,22 @@ def test_contract_080_hosts_csv(real_lib):
     rows = files["hosts.csv"].splitlines()
     assert len(rows) == 5 and all(r.startswith("hostlab,node-") for r in rows[1:])
     assert ar.summary(ar.combine([doc["clusters"][0]]))["clusters"][0]["name"] == "hostlab"
+
+
+@pytest.mark.real_library
+def test_contract_080_csv_cells_never_formulas(real_lib):
+    """Revue 2.11.3 m-5 : un hôte nommé `=x` sort `'=x` dans hosts.csv, un
+    pilote nommé `=x` sort `'=x` dans drivers.csv (pas de formule ouverte par
+    un tableur)."""
+    import csv
+    import io
+    doc = json.loads((FIX / "hostlab.to_dict.json").read_text())
+    c = doc["clusters"][0]
+    c["cluster"]["hosts"][0]["name"] = "=x"
+    c["vms"][0]["drivers"] = [{"name": "=x", "version": "1.0", "date": ""}]
+    files = ar.render(ar.combine([c]))
+    hosts = list(csv.reader(io.StringIO(files["hosts.csv"])))
+    assert hosts[1][1] == "'=x" and not any(r[1] == "=x" for r in hosts)
+    drivers = list(csv.reader(io.StringIO(files["drivers.csv"])))
+    names = [r[3] for r in drivers[1:]]
+    assert "'=x" in names and "=x" not in names

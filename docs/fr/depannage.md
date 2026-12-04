@@ -1159,6 +1159,22 @@ en 2.11.3) à chaque mise à jour de
 harvester-reports, et `examples/rbac-guest-drivers.yaml` si les pilotes
 invités sont relevés.
 
+### Un audit combiné plante sur un paquet de support (`audit_crashed`)
+
+Un paquet de support corrompu ou tronqué peut arrêter un audit lancé avec
+`--cluster NOM --bundle FICHIER`. Auditez de nouveau le cluster sans
+`--bundle` : l'état en direct seul donne toutes les règles sauf les règles
+d'hôtes qui lisent le paquet. Produisez un nouveau paquet pour celles-là.
+
+### Un audit combiné refuse le paquet
+
+`--bundle: not found or not readable by the console account`. Lancé en
+root, `harvester-audit` passe sur le compte de la console avant toute
+lecture : rendez le paquet lisible par le groupe `harvester-ops`
+(`chgrp harvester-ops FICHIER; chmod g+r FICHIER`). Le même passage retire
+`HARVESTER_REPORTS_NODE_WORKERS` : employez
+`sudo -u harvester-ops env HARVESTER_REPORTS_NODE_WORKERS=N harvester-audit run ...`.
+
 ### Un audit prend des minutes sur un cluster
 
 Un cluster dont le serveur d'API accepte la connexion mais ne répond jamais

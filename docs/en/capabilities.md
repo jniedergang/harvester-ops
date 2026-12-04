@@ -5022,7 +5022,7 @@ are not evaluable).
 | Audit of a Harvester support bundle, offline | - | `harvester-audit run --bundle FILE --cluster-name NAME` |
 | Live audit with the host files of a support bundle (2.11.3) | - | `harvester-audit run --cluster NAME --bundle FILE` |
 | Read a report (isolated frame, no script), counters per cluster | Reports > report | `harvester-audit export` |
-| Download HTML, JSON, VMs and findings CSV (column `cluster`) | report page | `export --file ...`, `run --out DIR` |
+| Download HTML, JSON, VMs, findings, Drivers (2.11.2) and Hosts (2.11.3) CSV (column `cluster`) | report page | `export --file ...`, `run --out DIR` |
 | List, filter by set of clusters | Reports | `harvester-audit list [--scope]` |
 | Delete (administrators, tracked action) | report page | `harvester-audit delete` |
 | Retention (20 per set of clusters and author, 200 in total), limits, thresholds | `<state>/reports-settings.json`, `<state>/reports-config.yaml` (no restart) | same files |
