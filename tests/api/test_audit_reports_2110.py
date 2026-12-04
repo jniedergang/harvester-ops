@@ -51,8 +51,9 @@ def test_available_nothing(monkeypatch):
 
 
 def test_all_codes_counted():
-    # 2.11.2 : + guest_drivers_failed et exec_forbidden (harvester-reports 0.6.0)
-    assert len(ar.ERROR_CODES) == 19 and len(set(ar.ERROR_CODES)) == 19
+    # 2.11.2 : + guest_drivers_failed et exec_forbidden (harvester-reports 0.6.0) ;
+    # 2.11.3 : + les quatre host_files_* (0.8.0)
+    assert len(ar.ERROR_CODES) == 23 and len(set(ar.ERROR_CODES)) == 23
 
 
 @pytest.mark.parametrize("label,scenario,state,codes", [
@@ -138,7 +139,7 @@ def test_failed_cluster_kept(fake, tmp_path, label, clusters, states):
     s = ar.summary(res)
     assert [c["state"] for c in s["clusters"]] == states, label
     files = ar.render(res)
-    assert set(files) == {"report.html", "report.json", "vms.csv", "findings.csv", "drivers.csv"}
+    assert set(files) == {"report.html", "report.json", "vms.csv", "findings.csv", "drivers.csv", "hosts.csv"}
     for n, sc in clusters:
         assert f"Cluster {n}" in files["report.html"]
         if sc is None:
@@ -194,18 +195,19 @@ def test_fixtures_are_real_to_dict_documents(fake):
     assert ar.summary(merged)["total"]["vms"] == 6
 
 
-# 2.11.2 : table relue dans la 0.7.0 ; cas complets dans test_reports_rights_2112.py.
+# 2.11.2 : table relue dans la 0.7.0 (0.8.0 en 2.11.3, règles d'hôtes) ; cas
+# complets dans test_reports_rights_2112.py et test_reports_hosts_2113.py.
 # Les règles des pilotes invités (collecte non demandée) et DRIVER-NOT-WHQL
 # (CONSOLE_NEVER) sont toujours non évaluables ici.
 @pytest.mark.parametrize("can,missing", [
     ({k: True for k in ar.KINDS}, set()),
     (dict({k: True for k in ar.KINDS}, Node=False), set(ar.KIND_RULES["Node"])),
     (dict({k: True for k in ar.KINDS}, NetworkAttachmentDefinition=False), {"NAD-CONTAINER-IF", "NET-MTU-CONSISTENCY"}),
-    ({k: False for k in ar.KINDS}, set(ar.VM_RULES) | set(ar.CLUSTER_RULES)),
+    ({k: False for k in ar.KINDS}, set(ar.VM_RULES) | set(ar.CLUSTER_RULES) | set(ar.HOST_LIVE_RULES)),
     (dict({k: True for k in ar.KINDS}, VirtualMachineInstance=False), set(ar.KIND_RULES["VirtualMachineInstance"])),
     (dict({k: True for k in ar.KINDS}, KubeVirt=False),
      {"MIGRATION-BANDWIDTH", "WIN-VBS-NESTED", "CPU-MODEL-NOT-PORTABLE", "EVICTION-STRATEGY-NONE",
-      "VM-MIGRATION-TARGETS"}),
+      "VM-MIGRATION-TARGETS", "HOST-CPU-MISMATCH"}),
     # MIGRATION-BANDWIDTH ne dépend plus de Setting (KubeVirt seul, relu dans la 0.7.0)
     (dict({k: True for k in ar.KINDS}, Setting=False), set(ar.KIND_RULES["Setting"])),
 ])
@@ -554,11 +556,14 @@ def test_contract_every_rule_has_its_kinds(real_lib):
     """2.11.1 : chaque règle de la roue épinglée dépend au moins de la liste
     des VMs (ou des métriques) : une règle ajoutée par une nouvelle version
     sans place dans KIND_RULES serait dite évaluable alors qu'aucune VM n'a
-    pu être lue."""
+    pu être lue. 2.11.3 : les règles d'hôtes de la 0.8.0 sont rangées comme
+    les règles de cluster (HOST_LIVE_RULES, dont la liste des nœuds) ou
+    jamais évaluables d'ici (HOST_OFFLINE_RULES)."""
     from harvester_reports.api import rules_catalog
     ids = {r["id"] for r in rules_catalog()}
-    assert len(ids) == 53                      # 2.11.2 : harvester-reports 0.7.0
-    covered = set(ar.KIND_RULES["VirtualMachine"]) | set(ar.CLUSTER_RULES) | set(ar.METRIC_RULES)
+    assert len(ids) == 76                      # 2.11.3 : harvester-reports 0.8.0
+    covered = (set(ar.KIND_RULES["VirtualMachine"]) | set(ar.CLUSTER_RULES) | set(ar.METRIC_RULES)
+               | set(ar.HOST_LIVE_RULES) | set(ar.HOST_OFFLINE_RULES))
     assert ids == covered
     assert set(ar.not_evaluable({k: False for k in ar.KINDS})) == ids
     assert set(ar.KINDS) == set(__import__("harvester_reports.sources.live", fromlist=["RESOURCES"]).RESOURCES)

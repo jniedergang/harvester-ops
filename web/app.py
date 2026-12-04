@@ -24831,7 +24831,7 @@ REPORT_CSP = ("default-src 'none'; style-src 'unsafe-inline'; img-src data:; bas
               "form-action 'none'; frame-ancestors 'self'; sandbox allow-popups allow-popups-to-escape-sandbox")
 REPORT_TYPES = {"report.html": "text/html; charset=utf-8", "report.json": "application/json",
                 "vms.csv": "text/csv; charset=utf-8", "findings.csv": "text/csv; charset=utf-8",
-                "drivers.csv": "text/csv; charset=utf-8"}
+                "drivers.csv": "text/csv; charset=utf-8", "hosts.csv": "text/csv; charset=utf-8"}
 _REPORT_RUNNING = ("starting", "running")
 
 

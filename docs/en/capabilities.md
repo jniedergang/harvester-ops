@@ -5008,7 +5008,7 @@ Details, limits and what was not verified: [secrets.md](secrets.md#per-person-to
 ## 13. Reports: VM audits (console + CLI, 2.11.0)
 
 A read-only audit of the VMs of one or several clusters by
-harvester-reports (embedded, pinned wheel: 0.7.0 since 2.11.2), kept as one
+harvester-reports (embedded, pinned wheel: 0.8.0 since 2.11.3, with host analysis), kept as one
 combined report: one part and counters per cluster, totals, and what could
 not be read shown per cluster. 27 rules since 2.11.1, 18 in 2.11.0 (emulated
 hardware, Windows settings, domain controllers, guest agent, drivers,
@@ -5020,6 +5020,7 @@ are not evaluable).
 | Check before launch: reachable, rights per kind, rules not evaluable | Reports > New report (no action) | `harvester-audit check` |
 | Audit of 1 to 20 clusters with the rights of the person, tracked action, cancel from the dock | Reports > New report > Run | `harvester-audit run --cluster ... [--kubeconfig ...]` |
 | Audit of a Harvester support bundle, offline | - | `harvester-audit run --bundle FILE --cluster-name NAME` |
+| Live audit with the host files of a support bundle (2.11.3) | - | `harvester-audit run --cluster NAME --bundle FILE` |
 | Read a report (isolated frame, no script), counters per cluster | Reports > report | `harvester-audit export` |
 | Download HTML, JSON, VMs and findings CSV (column `cluster`) | report page | `export --file ...`, `run --out DIR` |
 | List, filter by set of clusters | Reports | `harvester-audit list [--scope]` |

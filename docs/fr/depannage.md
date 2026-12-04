@@ -1151,18 +1151,19 @@ d'évalué ; le rapport l'a dit et a été rangé **Non lu**.
 Le compte d'audit a été posé pour une version plus ancienne de
 harvester-reports. Son rôle ne couvre pas les sortes lues depuis (migrations
 d'instances, demandes de volume, classes de stockage, sauvegardes,
-configurations VLAN, réseaux de cluster, Longhorn, pods du lanceur) :
-chacune est un `Forbidden` et les règles qui en ont besoin ne sont pas
-évaluables. Réappliquez `examples/rbac-readonly.yaml` de la version
-embarquée par la console (0.7.0 en 2.11.2) à chaque mise à jour de
+configurations VLAN, réseaux de cluster, Longhorn, pods du lanceur, et
+depuis la 0.8.0 nœuds Longhorn et états VLAN) : chacune est un `Forbidden`
+et les règles qui en ont besoin ne sont pas évaluables. Réappliquez
+`examples/rbac-readonly.yaml` de la version embarquée par la console (0.8.0
+en 2.11.3) à chaque mise à jour de
 harvester-reports, et `examples/rbac-guest-drivers.yaml` si les pilotes
 invités sont relevés.
 
 ### Un audit prend des minutes sur un cluster
 
 Un cluster dont le serveur d'API accepte la connexion mais ne répond jamais
-coûte quinze fois `kubectl_timeout_s` (une par sorte lue : 15 minutes avec le
-défaut de 60 s) avant d'être dit `read_timeout`. Baisser
+coûte dix-sept fois `kubectl_timeout_s` (une par sorte lue depuis la 2.11.3 :
+17 minutes avec le défaut de 60 s) avant d'être dit `read_timeout`. Baisser
 `kubectl_timeout_s` dans `<état>/reports-settings.json` (10 s au moins, relu
 à chaque lancement), ou laisser ce cluster de côté. `run_timeout_min` (30)
 arrête toute l'action.

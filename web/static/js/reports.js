@@ -27,8 +27,8 @@ const Reports = (() => {
   // Attribut exact du cadre (décision 341) : aucun script, origine opaque
   const SANDBOX = 'allow-popups allow-popups-to-escape-sandbox';
   const FILES = ['report.html', 'report.json', 'vms.csv', 'findings.csv'];
-  // 2.11.2 : drivers.csv, montré seulement quand le rapport le porte
-  const OPTIONAL_FILES = ['drivers.csv'];
+  // 2.11.2 : drivers.csv, 2.11.3 : hosts.csv, montrés seulement quand le rapport les porte
+  const OPTIONAL_FILES = ['drivers.csv', 'hosts.csv'];
 
   // Tables littérales : le contrôle de parité i18n ne lit que des littéraux.
   const ERR = {
@@ -43,6 +43,10 @@ const Reports = (() => {
     metrics_timeout: () => tr('reports.err.metrics_timeout'),
     guest_drivers_failed: () => tr('reports.err.guest_drivers_failed'),
     exec_forbidden: () => tr('reports.err.exec_forbidden'),
+    host_files_unreadable: () => tr('reports.err.host_files_unreadable'),
+    host_files_unsafe: () => tr('reports.err.host_files_unsafe'),
+    host_files_too_large: () => tr('reports.err.host_files_too_large'),
+    host_files_no_match: () => tr('reports.err.host_files_no_match'),
     exec_partial: () => tr('reports.err.exec_partial'),
     exec_unknown: () => tr('reports.err.exec_unknown'),
     cluster_unreachable: () => tr('reports.err.cluster_unreachable'),
@@ -76,6 +80,7 @@ const Reports = (() => {
     'vms.csv': [() => tr('reports.dl.vms'), () => tr('reports.t.dl.vms')],
     'findings.csv': [() => tr('reports.dl.findings'), () => tr('reports.t.dl.findings')],
     'drivers.csv': [() => tr('reports.dl.drivers'), () => tr('reports.t.dl.drivers')],
+    'hosts.csv': [() => tr('reports.dl.hosts'), () => tr('reports.t.dl.hosts')],
   };
   const EXEC = {
     yes: ['ok', () => tr('reports.exec.yes')],

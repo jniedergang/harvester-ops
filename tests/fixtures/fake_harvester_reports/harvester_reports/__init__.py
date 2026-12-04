@@ -7,7 +7,9 @@ render_json, AuditResult (to_dict / from_dict, schema_version 1, lecture du
 report.json de 0.1.0), ClusterAudit, HarvesterReportsError > SourceError,
 ConfigError ; progress(step, message) avec read, model, metrics, rules, done ;
 2.11.2 : `collect_guest_drivers` et l'étape « drivers » de la 0.7.0, et
-drivers.csv dans render_csv (0.6.0) ;
+drivers.csv dans render_csv (0.6.0) ; 2.11.3 : comme la 0.8.0, kubeconfig et
+bundle ensemble (état en direct, fichiers d'hôtes du paquet ; scénario lu
+dans le kubeconfig, source `live`) et hosts.csv dans render_csv ;
 erreurs partielles {"code", "message", "kind"?, "target"?} aux codes stables.
 
 Strict comme la roue 0.2.0 publiée (revue 2.11.0 I-4/M-8, relu dans
@@ -174,9 +176,9 @@ _CONFIG_KEYS = ("dc_min_memory_gib", "dc_min_vcpu", "dc_name_patterns", "large_v
 def audit(kubeconfig=None, bundle=None, cluster_name=None, config=None, context=None, guest=True,
           drivers_csv=None, prometheus_url=None, prometheus_token=None, window="24h",
           progress=None, timeout=60, collect_guest_drivers=False):
-    if (kubeconfig is None) == (bundle is None):
-        raise ConfigError("give exactly one of kubeconfig or bundle")
-    if collect_guest_drivers and bundle is not None:            # comme la 0.6.0
+    if kubeconfig is None and bundle is None:                   # 0.8.0 : l'un, l'autre ou les deux
+        raise ConfigError("give a kubeconfig, a bundle, or both")
+    if collect_guest_drivers and kubeconfig is None:            # comme la 0.8.0
         raise ConfigError("guest driver collection needs a live cluster (kubeconfig)")
     notify = progress or (lambda step, message: None)
     if isinstance(config, (str, os.PathLike)):
@@ -231,7 +233,7 @@ def audit(kubeconfig=None, bundle=None, cluster_name=None, config=None, context=
         else:
             k = sum(1 for f in findings if f["rule_id"] == r["id"])
             counts[r["id"]] = {"pass": n - k, "finding": k, "na": 0}
-    c = ClusterAudit(cluster_name or "cluster", "bundle" if bundle is not None else "live",
+    c = ClusterAudit(cluster_name or "cluster", "live" if kubeconfig is not None else "bundle",
                      sc.get("version", "v1.9.1"), vms, {"version": sc.get("version", "v1.9.1")}, findings, counts,
                      [dict(e) for e in sc.get("errors") or []])
     notify("done", "%d VMs, %d findings" % (n, len(findings)))
@@ -288,7 +290,15 @@ def render_csv(result):
     csv.writer(drv).writerow(["cluster", "namespace", "vm", "driver_name", "driver_version", "driver_date",
                               "vendor_id", "device_id", "source", "signature"])
     # 0.6.0 : drivers.csv (en-tête seul ici, aucune VM n'a de pilote)
-    return {"vms.csv": vms.getvalue(), "findings.csv": fnd.getvalue(), "drivers.csv": drv.getvalue()}
+    # 0.8.0 : hosts.csv (une ligne par hôte du relevé, colonnes réduites ici)
+    hst = io.StringIO()
+    w = csv.writer(hst)
+    w.writerow(["cluster", "name"])
+    for c in result.clusters:
+        for h in (c.cluster or {}).get("hosts") or [] if isinstance(c.cluster, dict) else []:
+            w.writerow([c.name, h.get("name", "")])
+    return {"vms.csv": vms.getvalue(), "findings.csv": fnd.getvalue(), "drivers.csv": drv.getvalue(),
+            "hosts.csv": hst.getvalue()}
 
 
 def render_json(result):
