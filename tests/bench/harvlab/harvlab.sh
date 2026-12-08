@@ -115,11 +115,15 @@ os.environ.update(HARVESTER_OPS_WATCH="0",
                   HARVESTER_OPS_NOTES_DB=os.path.join(work, "notes.db"))
 sys.path.insert(0, os.path.join(repo, "web"))
 logging.disable(logging.CRITICAL)
+# Depuis 2.9.0, `import app` retire VAULT_* de l'environnement : on les garde
+# avant pour les appels à vault ci-dessous.
+vault_env = {k: v for k, v in os.environ.items() if k.startswith("VAULT_")}
 import app  # noqa: E402
 
 def vault(field):
     return subprocess.run(["vault", "kv", "get", f"-field={field}", vault_path],
-                          capture_output=True, text=True, check=True).stdout
+                          capture_output=True, text=True, check=True,
+                          env={**os.environ, **vault_env}).stdout
 
 password = vault("os_password")
 if os.environ["HL_FORM"] == "hash":
